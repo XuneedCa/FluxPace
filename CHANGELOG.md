@@ -1,6 +1,14 @@
 # Changelog
 
-All notable changes to **FlowBlock** are documented in this file.
+All notable changes to **FluxPace** (formerly FlowBlock) are documented in this file.
+
+## [v1.3.1-public / v1.3.1-campus] - 2026-12-10
+
+### Changed
+- **品牌更名 `FlowBlock` → `FluxPace`**：
+  - 全面重命名 SwiftPM 模块（`FluxPaceCore` / `FluxPace` / `FluxPaceCoreTests`）、App 名称（`FluxPace.app` / `FluxPace-Campus.app`）、Bundle ID（`com.fluxpace.app` / `com.fluxpace.campus`）、SVG 图标资源及 GitHub 仓库（`XuneedCa/FluxPace`）。
+- **无痛自动迁移旧版数据与钥匙串凭据**：
+  - 首次启动自动检测并迁入旧 `~/Library/Application Support/FlowBlock/`（及 iCloud 云盘 `FlowBlock/`）任务、笔记、课表、校准记录与配置；`KeychainStore` 与 `EventKitCalendarService` 同步兼容读取旧版 API Key 与 `[FlowBlock:` 日历事件标记，确保平滑过渡零丢失。
 
 ## [v1.3.0-public / v1.3.0-campus] - 2026-12-10
 

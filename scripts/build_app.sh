@@ -42,10 +42,10 @@ render_shared_icons() {
   local build_tmp="$ROOT_DIR/build/tmp_icons"
   rm -rf "$build_tmp"
   mkdir -p "$build_tmp"
-  qlmanage -t -s 1024 -o "$build_tmp" "$ROOT_DIR/assets/flowblock-icon.svg" >/dev/null 2>&1
-  qlmanage -t -s 36 -o "$build_tmp" "$ROOT_DIR/assets/flowblock-menubar.svg" >/dev/null 2>&1
-  swift "$ROOT_DIR/scripts/generate_icon.swift" --from-png "$build_tmp/flowblock-icon.svg.png" "$icns_out"
-  cp "$build_tmp/flowblock-menubar.svg.png" "$menubar_out"
+  qlmanage -t -s 1024 -o "$build_tmp" "$ROOT_DIR/assets/fluxpace-icon.svg" >/dev/null 2>&1
+  qlmanage -t -s 36 -o "$build_tmp" "$ROOT_DIR/assets/fluxpace-menubar.svg" >/dev/null 2>&1
+  swift "$ROOT_DIR/scripts/generate_icon.swift" --from-png "$build_tmp/fluxpace-icon.svg.png" "$icns_out"
+  cp "$build_tmp/fluxpace-menubar.svg.png" "$menubar_out"
   rm -rf "$build_tmp"
 }
 
@@ -61,25 +61,25 @@ build_edition() {
   if [[ "$target_edition" == "campus" ]]; then
     scratch_path="$ROOT_DIR/.build-campus"
     extra_flags=(-Xswiftc -DCAMPUS_EDITION)
-    app_name="FlowBlock-Campus"
-    bundle_display_name="FlowBlock 校内版"
-    bundle_id="com.flowblock.campus"
-    short_version="1.3.0-campus"
+    app_name="FluxPace-Campus"
+    bundle_display_name="FluxPace 校内版"
+    bundle_id="com.fluxpace.campus"
+    short_version="1.3.1-campus"
   else
     scratch_path="$ROOT_DIR/.build"
     extra_flags=()
-    app_name="FlowBlock"
-    bundle_display_name="FlowBlock"
-    bundle_id="com.flowblock.app"
-    short_version="1.3.0-public"
+    app_name="FluxPace"
+    bundle_display_name="FluxPace"
+    bundle_id="com.fluxpace.app"
+    short_version="1.3.1-public"
   fi
 
   echo "==> Building $app_name ($CONFIG, edition=$target_edition)..."
-  swift build --disable-sandbox --scratch-path "$scratch_path" -c "$CONFIG" ${extra_flags[@]+"${extra_flags[@]}"} --product FlowBlock
+  swift build --disable-sandbox --scratch-path "$scratch_path" -c "$CONFIG" ${extra_flags[@]+"${extra_flags[@]}"} --product FluxPace
 
   local bin_dir
   bin_dir="$(swift build --disable-sandbox --scratch-path "$scratch_path" -c "$CONFIG" ${extra_flags[@]+"${extra_flags[@]}"} --show-bin-path)"
-  local bin_path="$bin_dir/FlowBlock"
+  local bin_path="$bin_dir/FluxPace"
 
   local app_dir="$ROOT_DIR/build/$app_name.app"
   local contents_dir="$app_dir/Contents"
@@ -91,8 +91,8 @@ build_edition() {
   rm -rf "$app_dir"
   mkdir -p "$macos_dir" "$resources_dir"
 
-  cp "$bin_path" "$macos_dir/FlowBlock"
-  chmod +x "$macos_dir/FlowBlock"
+  cp "$bin_path" "$macos_dir/FluxPace"
+  chmod +x "$macos_dir/FluxPace"
 
   echo "==> Rendering AppIcon.icns & MenuBarIcon.png for $app_name..."
   render_shared_icons "$icns_path" "$menubar_path"
@@ -105,7 +105,7 @@ build_edition() {
   <key>CFBundleDevelopmentRegion</key>
   <string>zh_CN</string>
   <key>CFBundleExecutable</key>
-  <string>FlowBlock</string>
+  <string>FluxPace</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
@@ -121,15 +121,15 @@ build_edition() {
   <key>CFBundleShortVersionString</key>
   <string>$short_version</string>
   <key>CFBundleVersion</key>
-  <string>4</string>
+  <string>5</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
   <false/>
   <key>NSCalendarsFullAccessUsageDescription</key>
-  <string>FlowBlock 需要读写系统日历，以自动避开已有会议日程，并将智能排期的时间块写回 FlowBlock 日历。</string>
+  <string>FluxPace 需要读写系统日历，以自动避开已有会议日程，并将智能排期的时间块写回 FluxPace 日历。</string>
   <key>NSCalendarsUsageDescription</key>
-  <string>FlowBlock 需要访问系统日历，以避开已有日程并同步任务时间块。</string>
+  <string>FluxPace 需要访问系统日历，以避开已有日程并同步任务时间块。</string>
 </dict>
 </plist>
 EOF

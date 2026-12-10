@@ -2,24 +2,24 @@
 import PackageDescription
 
 let package = Package(
-    name: "FlowBlock",
+    name: "FluxPace",
     platforms: [
         .macOS(.v14)
     ],
     products: [
         .library(
-            name: "FlowBlockCore",
-            targets: ["FlowBlockCore"]
+            name: "FluxPaceCore",
+            targets: ["FluxPaceCore"]
         ),
         .executable(
-            name: "FlowBlock",
-            targets: ["FlowBlock"]
+            name: "FluxPace",
+            targets: ["FluxPace"]
         )
     ],
     targets: [
         .target(
-            name: "FlowBlockCore",
-            path: "Sources/FlowBlockCore",
+            name: "FluxPaceCore",
+            path: "Sources/FluxPaceCore",
             linkerSettings: [
                 .linkedFramework("EventKit"),
                 .linkedFramework("Vision"),
@@ -28,9 +28,9 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "FlowBlock",
-            dependencies: ["FlowBlockCore"],
-            path: "Sources/FlowBlock",
+            name: "FluxPace",
+            dependencies: ["FluxPaceCore"],
+            path: "Sources/FluxPace",
             linkerSettings: [
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("AppKit"),
@@ -42,9 +42,9 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "FlowBlockCoreTests",
-            dependencies: ["FlowBlockCore"],
-            path: "Tests/FlowBlockCoreTests"
+            name: "FluxPaceCoreTests",
+            dependencies: ["FluxPaceCore"],
+            path: "Tests/FluxPaceCoreTests"
         )
     ]
 )
