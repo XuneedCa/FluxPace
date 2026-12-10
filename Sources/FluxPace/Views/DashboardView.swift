@@ -32,57 +32,24 @@ struct DashboardView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(DashboardTab.allCases, selection: $selectedTab) { tab in
-                HStack {
-                    Label(tab.rawValue, systemImage: tab.symbolName)
-                    Spacer()
-                    if tab == .managebac && !appState.upcomingManageBacItems.isEmpty {
-                        Text("\(appState.upcomingManageBacItems.count)")
-                            .font(.caption2.monospacedDigit())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.18), in: Capsule())
-                    } else if tab == .timetable && !appState.timetable.isEmpty {
-                        Text("\(appState.timetable.count)")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+            List(selection: $selectedTab) {
+                Section("排期与学业") {
+                    sidebarRow(for: .today)
+                    sidebarRow(for: .managebac)
+                        .badge(appState.upcomingManageBacItems.count)
+                    sidebarRow(for: .timetable)
+                        .badge(appState.timetable.count)
                 }
-                .tag(tab)
-            }
-            .navigationSplitViewColumnWidth(min: 185, ideal: 210, max: 250)
-            .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if AppFlavor.edition == .campus {
-                        Label("校内专供版 · \(appState.isICloudSyncEnabled ? "iCloud 同步中" : "共享存储")", systemImage: "building.columns")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else if appState.isICloudSyncEnabled {
-                        Label("iCloud Drive 同步中", systemImage: "icloud")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Divider()
-                    Button {
-                        onOpenQuickCapture()
-                    } label: {
-                        Label("快速捕获 (\(appState.preferences.hotKeyPreset.displayName))", systemImage: "bolt.fill")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
 
-                    Button {
-                        NSApp.activate(ignoringOtherApps: true)
-                        openWindow(id: "settings")
-                    } label: {
-                        Label("偏好设置", systemImage: "gearshape")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                Section("任务与洞察") {
+                    sidebarRow(for: .tasks)
+                    sidebarRow(for: .notes)
+                    sidebarRow(for: .insights)
                 }
-                .padding(12)
+            }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 255)
+            .safeAreaInset(edge: .bottom) {
+                sidebarSyncFootnote
             }
         } detail: {
             Group {
@@ -101,19 +68,59 @@ struct DashboardView: View {
                     InsightsView(appState: appState)
                 }
             }
+            .toolbar {
+                ToolbarItemGroup(placement: .automatic) {
+                    Button {
+                        onOpenQuickCapture()
+                    } label: {
+                        Label("快速捕获", systemImage: "bolt.fill")
+                    }
+                    .help("快速捕获 (\(appState.preferences.hotKeyPreset.displayName))")
+
+                    Button {
+                        NSApp.activate(ignoringOtherApps: true)
+                        openWindow(id: "settings")
+                    } label: {
+                        Label("偏好设置", systemImage: "gearshape")
+                    }
+                    .help("偏好设置 (⌘,)")
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let banner = appState.statusBanner {
                     Text(banner.message)
                         .font(.caption.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                        .shadow(radius: 6)
-                        .padding(.bottom, 16)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .fluxGlassSurface(cornerRadius: 999)
+                        .padding(.bottom, 18)
                 }
             }
         }
         .frame(minWidth: 960, minHeight: 620)
+    }
+
+    private func sidebarRow(for tab: DashboardTab) -> some View {
+        Label(tab.rawValue, systemImage: tab.symbolName)
+            .tag(tab)
+    }
+
+    @ViewBuilder
+    private var sidebarSyncFootnote: some View {
+        if AppFlavor.edition == .campus || appState.isICloudSyncEnabled {
+            HStack(spacing: 6) {
+                Image(systemName: AppFlavor.edition == .campus ? "building.columns" : "icloud")
+                Text(
+                    AppFlavor.edition == .campus
+                        ? "校内专供版 · \(appState.isICloudSyncEnabled ? "iCloud 同步中" : "共享存储")"
+                        : "iCloud Drive 同步中"
+                )
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
     }
 }

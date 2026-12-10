@@ -31,7 +31,7 @@ struct SettingsView: View {
                 .tabItem { Label("数据与 iCloud", systemImage: "icloud") }
         }
         .padding(16)
-        .frame(width: 580, height: 480)
+        .frame(width: 600, height: 520)
         .onAppear {
             syncFromPreferences()
         }
@@ -136,7 +136,7 @@ struct SettingsView: View {
                     saveDraft()
                     connectionStatus = "配置已保存"
                 }
-                .buttonStyle(.borderedProminent)
+                .fluxGlassButton(prominent: true)
 
                 Button {
                     Task { await testConnection() }
@@ -147,7 +147,7 @@ struct SettingsView: View {
                         Text("测试连接")
                     }
                 }
-                .buttonStyle(.bordered)
+                .fluxGlassButton(prominent: false)
                 .disabled(isTestingConnection)
             }
 
@@ -157,7 +157,7 @@ struct SettingsView: View {
                     .foregroundStyle(connectionStatus.contains("失败") || connectionStatus.contains("未") ? .orange : .green)
             }
         }
-        .padding(8)
+        .formStyle(.grouped)
     }
 
     private var availableModelOptions: [String] {
@@ -254,10 +254,10 @@ struct SettingsView: View {
                     saveDraft()
                     appState.rescheduleAll(fromNow: true, showFeedback: true)
                 }
-                .buttonStyle(.borderedProminent)
+                .fluxGlassButton(prominent: true)
             }
         }
-        .padding(8)
+        .formStyle(.grouped)
     }
 
     // MARK: - Hotkey & Notes Tab
@@ -295,15 +295,18 @@ struct SettingsView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
-        .padding(8)
+        .formStyle(.grouped)
     }
 
     // MARK: - Data & iCloud Tab
 
     private var dataTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            GroupBox("跨版本共享与 iCloud Drive 同步") {
-                VStack(alignment: .leading, spacing: 8) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("跨版本共享与 iCloud Drive 同步")
+                        .font(.subheadline.weight(.semibold))
+
                     HStack {
                         Toggle(
                             "开启 iCloud Drive 同步（Mac 与 iPhone 文件/后续移动端共用）",
@@ -332,42 +335,56 @@ struct SettingsView: View {
                         Button("打开当前数据目录") {
                             NSWorkspace.shared.open(appState.persistence.activeDirectory)
                         }
+                        .fluxGlassButton(prominent: false)
+
                         Button("从磁盘立即刷新") {
                             appState.reloadFromDisk()
                             syncFromPreferences()
                         }
+                        .fluxGlassButton(prominent: false)
                     }
                     .controlSize(.small)
                 }
-                .padding(6)
-            }
+                .padding(14)
+                .fluxContentCard(cornerRadius: 14)
 
-            HStack(spacing: 10) {
-                Button("加载体验示例数据") {
-                    appState.loadSampleDemoData()
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("示例数据与校准重置")
+                        .font(.subheadline.weight(.semibold))
+
+                    HStack(spacing: 10) {
+                        Button("加载体验示例数据") {
+                            appState.loadSampleDemoData()
+                        }
+                        .fluxGlassButton(prominent: false)
+
+                        Button("加载示例课表（含晚自习）") {
+                            appState.loadSampleTimetableData()
+                        }
+                        .fluxGlassButton(prominent: false)
+                    }
+                    .controlSize(.small)
+
+                    Button("重置自适应时间校准历史", role: .destructive) {
+                        showResetAlert = true
+                    }
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .alert("确认重置校准历史？", isPresented: $showResetAlert) {
+                        Button("取消", role: .cancel) {}
+                        Button("确认重置", role: .destructive) {
+                            appState.resetAllCalibration()
+                        }
+                    } message: {
+                        Text("将清空已完成耗时样本，校准系数将恢复为初始 1.0×，现有任务与笔记保留不变。")
+                    }
                 }
-                Button("加载示例课表（含晚自习）") {
-                    appState.loadSampleTimetableData()
-                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fluxContentCard(cornerRadius: 14)
             }
-
-            Divider()
-
-            Button("重置自适应时间校准历史", role: .destructive) {
-                showResetAlert = true
-            }
-            .alert("确认重置校准历史？", isPresented: $showResetAlert) {
-                Button("取消", role: .cancel) {}
-                Button("确认重置", role: .destructive) {
-                    appState.resetAllCalibration()
-                }
-            } message: {
-                Text("将清空已完成耗时样本，校准系数将恢复为初始 1.0×，现有任务与笔记保留不变。")
-            }
-
-            Spacer()
+            .padding(12)
         }
-        .padding(10)
     }
 
     private func syncFromPreferences() {

@@ -8,10 +8,59 @@ struct NotesView: View {
     @State private var searchText: String = ""
 
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
+            if appState.notes.isEmpty {
+                ContentUnavailableView(
+                    "暂无 MemoDrop 笔记",
+                    systemImage: "tray",
+                    description: Text("按 \(appState.preferences.hotKeyPreset.displayName) 记录灵感、书影音或消费账单，会自动转为本地 Markdown 归档。")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        filterChipBar
+
+                        if filteredNotes.isEmpty {
+                            ContentUnavailableView(
+                                "没有匹配的笔记",
+                                systemImage: "magnifyingglass",
+                                description: Text("尝试更换分类或搜索关键词。")
+                            )
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                        } else {
+                            ForEach(filteredNotes) { note in
+                                noteCard(note)
+                            }
+                        }
+                    }
+                    .padding(18)
+                }
+                .fluxScrollEdgeSoft()
+            }
+        }
+        .searchable(text: $searchText, prompt: "搜索标题、内容或标签")
+        .navigationTitle("碎片笔记")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    let path = NSString(string: appState.preferences.notesDirectoryPath).expandingTildeInPath
+                    try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                } label: {
+                    Label("打开笔记文件夹", systemImage: "folder")
+                }
+            }
+        }
+    }
+
+    private var filterChipBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Button("全部") { selectedCategory = nil }
                     .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
                     .tint(selectedCategory == nil ? .accentColor : .secondary)
                     .controlSize(.small)
 
@@ -22,48 +71,12 @@ struct NotesView: View {
                         Label(cat.displayName, systemImage: cat.symbolName)
                     }
                     .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
                     .tint(selectedCategory == cat ? cat.tintColor : .secondary)
                     .controlSize(.small)
                 }
-
-                Spacer()
-
-                Button {
-                    let path = NSString(string: appState.preferences.notesDirectoryPath).expandingTildeInPath
-                    try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
-                } label: {
-                    Label("打开笔记文件夹", systemImage: "folder")
-                        .font(.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-
-            Divider()
-
-            if filteredNotes.isEmpty {
-                ContentUnavailableView(
-                    "暂无 MemoDrop 笔记",
-                    systemImage: "tray",
-                    description: Text("按 \(appState.preferences.hotKeyPreset.displayName) 记录灵感、书影音或消费账单，会自动转为本地 Markdown 归档。")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(filteredNotes) { note in
-                            noteCard(note)
-                        }
-                    }
-                    .padding(16)
-                }
             }
         }
-        .searchable(text: $searchText, prompt: "搜索标题、内容或标签")
-        .navigationTitle("碎片笔记")
     }
 
     private var filteredNotes: [MemoNote] {
@@ -153,7 +166,7 @@ struct NotesView: View {
                 .buttonStyle(.borderless)
             }
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(16)
+        .fluxContentCard(cornerRadius: 16)
     }
 }

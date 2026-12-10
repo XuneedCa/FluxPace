@@ -114,13 +114,15 @@ struct QuickCaptureView: View {
             }
             bottomActions
         }
-        .padding(16)
+        .padding(18)
         .frame(width: 600)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(isDropTargeted ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: isDropTargeted ? 2 : 1)
-        )
+        .fluxGlassSurface(cornerRadius: 24)
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+            }
+        }
         .onAppear {
             autoSchedule = appState.preferences.autoScheduleOnCapture
             isInputFocused = true
@@ -151,23 +153,27 @@ struct QuickCaptureView: View {
             .pickerStyle(.segmented)
             .frame(width: 220)
 
-            Button {
-                pasteFromClipboard()
-            } label: {
-                Label("粘贴剪贴板", systemImage: "doc.on.clipboard")
-                    .font(.caption)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            FluxGlassGroup(spacing: 6) {
+                HStack(spacing: 6) {
+                    Button {
+                        pasteFromClipboard()
+                    } label: {
+                        Label("粘贴剪贴板", systemImage: "doc.on.clipboard")
+                            .font(.caption)
+                    }
+                    .fluxGlassButton(prominent: false)
+                    .controlSize(.small)
 
-            Button {
-                pickImageFile()
-            } label: {
-                Label("选图", systemImage: "photo")
-                    .font(.caption)
+                    Button {
+                        pickImageFile()
+                    } label: {
+                        Label("选图", systemImage: "photo")
+                            .font(.caption)
+                    }
+                    .fluxGlassButton(prominent: false)
+                    .controlSize(.small)
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
     }
 
@@ -178,8 +184,8 @@ struct QuickCaptureView: View {
                 .scrollContentBackground(.hidden)
                 .focused($isInputFocused)
                 .frame(minHeight: 74, maxHeight: 110)
-                .padding(8)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(10)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             if inputText.isEmpty {
                 Text("输入任务、想法、消费记录，或直接拖入/粘贴截图…（例：今天把登录 bug 修掉大概 45m / 咖啡花了 ¥32）")
@@ -219,7 +225,7 @@ struct QuickCaptureView: View {
             .buttonStyle(.plain)
         }
         .padding(8)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var quickHintBar: some View {
@@ -341,7 +347,7 @@ struct QuickCaptureView: View {
                     }
                 }
                 .padding(8)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else {
                 HStack(spacing: 10) {
                     Picker("归档分类", selection: $editableNoteCategory) {
@@ -367,8 +373,8 @@ struct QuickCaptureView: View {
                     .truncationMode(.middle)
             }
         }
-        .padding(10)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(12)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var bottomActions: some View {
@@ -381,32 +387,37 @@ struct QuickCaptureView: View {
 
             Spacer()
 
-            Button("取消") {
-                onDismiss()
-            }
-            .keyboardShortcut(.cancelAction)
+            FluxGlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button("取消") {
+                        onDismiss()
+                    }
+                    .fluxGlassButton(prominent: false)
+                    .keyboardShortcut(.cancelAction)
 
-            if parsedResult == nil {
-                Button {
-                    Task { await runAnalysis() }
-                } label: {
-                    if appState.isAnalyzingCapture {
-                        ProgressView()
-                            .controlSize(.small)
-                            .padding(.horizontal, 6)
+                    if parsedResult == nil {
+                        Button {
+                            Task { await runAnalysis() }
+                        } label: {
+                            if appState.isAnalyzingCapture {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .padding(.horizontal, 6)
+                            } else {
+                                Text("AI 拆解预览")
+                            }
+                        }
+                        .fluxGlassButton(prominent: true)
+                        .disabled((inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageData == nil) || appState.isAnalyzingCapture)
+                        .keyboardShortcut(.return, modifiers: [.command])
                     } else {
-                        Text("AI 拆解预览")
+                        Button(parsedResult?.kind == .task ? "确认排期入库" : "归档到 Markdown") {
+                            commitParsedResult()
+                        }
+                        .fluxGlassButton(prominent: true)
+                        .keyboardShortcut(.return, modifiers: [.command])
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled((inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageData == nil) || appState.isAnalyzingCapture)
-                .keyboardShortcut(.return, modifiers: [.command])
-            } else {
-                Button(parsedResult?.kind == .task ? "确认排期入库" : "归档到 Markdown") {
-                    commitParsedResult()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: [.command])
             }
         }
     }

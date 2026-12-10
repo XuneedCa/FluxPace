@@ -15,11 +15,11 @@ struct MenuBarView: View {
                 bannerPill(banner)
             }
             todayTimelineSection
-            Divider()
             footerBar
+                .padding(.top, 2)
         }
         .padding(14)
-        .frame(width: 390)
+        .frame(width: 396)
     }
 
     // MARK: - Header
@@ -35,41 +35,49 @@ struct MenuBarView: View {
 
             Spacer()
 
-            Button {
-                onOpenQuickCapture()
-            } label: {
-                Image(systemName: "bolt.fill")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("快速捕获 (\(appState.preferences.hotKeyPreset.displayName))")
+            FluxGlassGroup(spacing: 4) {
+                HStack(spacing: 4) {
+                    Button {
+                        onOpenQuickCapture()
+                    } label: {
+                        Image(systemName: "bolt.fill")
+                    }
+                    .fluxGlassButton(prominent: false)
+                    .controlSize(.small)
+                    .accessibilityLabel("快速捕获")
+                    .help("快速捕获 (\(appState.preferences.hotKeyPreset.displayName))")
 
-            Button {
-                appState.rescheduleAll(fromNow: true, showFeedback: true)
-            } label: {
-                Image(systemName: "arrow.triangle.2.circlepath")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("重排今日剩余任务")
+                    Button {
+                        appState.rescheduleAll(fromNow: true, showFeedback: true)
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                    .fluxGlassButton(prominent: false)
+                    .controlSize(.small)
+                    .accessibilityLabel("重排今日剩余任务")
+                    .help("重排今日剩余任务")
 
-            Button {
-                openDashboard()
-            } label: {
-                Image(systemName: "macwindow")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("打开主看板")
+                    Button {
+                        openDashboard()
+                    } label: {
+                        Image(systemName: "macwindow")
+                    }
+                    .fluxGlassButton(prominent: false)
+                    .controlSize(.small)
+                    .accessibilityLabel("打开主看板")
+                    .help("打开主看板")
 
-            Button {
-                openSettingsWindow()
-            } label: {
-                Image(systemName: "gearshape")
+                    Button {
+                        openSettingsWindow()
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .fluxGlassButton(prominent: false)
+                    .controlSize(.small)
+                    .accessibilityLabel("偏好设置")
+                    .help("设置")
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("设置")
         }
     }
 
@@ -104,11 +112,11 @@ struct MenuBarView: View {
                 ? appState.activeRemainingSeconds
                 : candidate.activePlannedMinutes * 60 - candidate.actualFocusedSeconds
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label(candidate.category.displayName, systemImage: candidate.category.symbolName)
                         .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(candidate.category.tintColor.opacity(0.18), in: Capsule())
                         .foregroundStyle(candidate.category.tintColor)
@@ -122,7 +130,7 @@ struct MenuBarView: View {
                     Spacer()
 
                     Text(FlowFormatters.countdownString(remainingSeconds: remaining))
-                        .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(remaining < 0 ? .orange : .primary)
                 }
 
@@ -131,7 +139,7 @@ struct MenuBarView: View {
                     .lineLimit(2)
 
                 if !candidate.microSteps.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 5) {
                         ForEach(candidate.microSteps.prefix(4)) { step in
                             Button {
                                 appState.toggleMicroStep(taskID: candidate.id, stepID: step.id)
@@ -154,57 +162,55 @@ struct MenuBarView: View {
                     .padding(.vertical, 2)
                 }
 
-                HStack(spacing: 6) {
-                    if isActive && appState.isTimerRunning {
-                        Button {
-                            appState.pauseFocus()
-                        } label: {
-                            Label("暂停", systemImage: "pause.fill")
+                FluxGlassGroup(spacing: 6) {
+                    HStack(spacing: 6) {
+                        if isActive && appState.isTimerRunning {
+                            Button {
+                                appState.pauseFocus()
+                            } label: {
+                                Label("暂停", systemImage: "pause.fill")
+                            }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
+                        } else {
+                            Button {
+                                appState.startFocus(taskID: candidate.id)
+                            } label: {
+                                Label(isActive ? "继续" : "开始专注", systemImage: "play.fill")
+                            }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    } else {
+
                         Button {
-                            appState.startFocus(taskID: candidate.id)
+                            appState.completeTask(taskID: candidate.id)
                         } label: {
-                            Label(isActive ? "继续" : "开始专注", systemImage: "play.fill")
+                            Label("完成", systemImage: "checkmark")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .fluxGlassButton(prominent: false)
                         .controlSize(.small)
-                    }
 
-                    Button {
-                        appState.completeTask(taskID: candidate.id)
-                    } label: {
-                        Label("完成", systemImage: "checkmark")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                        Button("+15m") {
+                            appState.extendTask(taskID: candidate.id, byMinutes: 15)
+                        }
+                        .fluxGlassButton(prominent: false)
+                        .controlSize(.small)
 
-                    Button("+15m") {
-                        appState.extendTask(taskID: candidate.id, byMinutes: 15)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                        Spacer()
 
-                    Spacer()
-
-                    Button {
-                        appState.snoozeAndReschedule(taskID: candidate.id)
-                    } label: {
-                        Label("拖延重排", systemImage: "clock.arrow.2.circlepath")
+                        Button {
+                            appState.snoozeAndReschedule(taskID: candidate.id)
+                        } label: {
+                            Label("拖延重排", systemImage: "clock.arrow.2.circlepath")
+                        }
+                        .fluxGlassButton(prominent: false)
+                        .controlSize(.small)
+                        .help("不想现在做？自动顺延重排到后续空闲时段")
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("不想现在做？自动顺延重排到后续空闲时段")
                 }
             }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isActive ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1)
-            )
+            .padding(14)
+            .fluxContentCard(cornerRadius: 18, highlightColor: isActive ? Color.accentColor : nil)
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "sparkles.rectangle.stack")
@@ -216,25 +222,27 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                HStack(spacing: 8) {
-                    Button("捕获新任务") {
-                        onOpenQuickCapture()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-
-                    if appState.tasks.isEmpty && appState.completions.isEmpty {
-                        Button("加载体验示例") {
-                            appState.loadSampleDemoData()
+                FluxGlassGroup(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button("捕获新任务") {
+                            onOpenQuickCapture()
                         }
-                        .buttonStyle(.bordered)
+                        .fluxGlassButton(prominent: true)
                         .controlSize(.small)
+
+                        if appState.tasks.isEmpty && appState.completions.isEmpty {
+                            Button("加载体验示例") {
+                                appState.loadSampleDemoData()
+                            }
+                            .fluxGlassButton(prominent: false)
+                            .controlSize(.small)
+                        }
                     }
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(14)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .fluxContentCard(cornerRadius: 18)
         }
     }
 
@@ -295,7 +303,7 @@ struct MenuBarView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 190)
+                .frame(height: min(196, max(46, CGFloat(items.count) * 44)))
             }
         }
     }
@@ -332,12 +340,13 @@ struct MenuBarView: View {
                         .foregroundStyle(Color.accentColor)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("开始这个时间块")
                 .help("开始这个时间块")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(Color.primary.opacity(item.isExternalBusy ? 0.02 : 0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(item.isExternalBusy ? 0.025 : 0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func buildTodayItems() -> [TodayTimelineItem] {

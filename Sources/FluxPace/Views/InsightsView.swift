@@ -19,6 +19,7 @@ struct InsightsView: View {
             }
             .padding(20)
         }
+        .fluxScrollEdgeSoft()
         .navigationTitle("自适应洞察")
     }
 
@@ -78,8 +79,8 @@ struct InsightsView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(14)
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private var emptyStateCard: some View {
@@ -97,12 +98,12 @@ struct InsightsView: View {
             Button("加载体验示例数据") {
                 appState.loadSampleDemoData()
             }
-            .buttonStyle(.borderedProminent)
+            .fluxGlassButton(prominent: true)
             .controlSize(.small)
         }
         .frame(maxWidth: .infinity)
         .padding(28)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private var insightsBanner: some View {
@@ -118,9 +119,9 @@ struct InsightsView: View {
                 }
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private var chartsSection: some View {
@@ -171,9 +172,9 @@ struct InsightsView: View {
                 .frame(height: 190)
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private var bucketEfficiencyChart: some View {
@@ -199,9 +200,9 @@ struct InsightsView: View {
             .chartYScale(domain: 0...105)
             .frame(height: 190)
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private var estimateVsActualTrendChart: some View {
@@ -236,8 +237,8 @@ struct InsightsView: View {
             ])
             .frame(height: 180)
         }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(16)
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private var recentHistorySection: some View {
@@ -281,7 +282,7 @@ struct InsightsView: View {
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(16)
+        .fluxContentCard(cornerRadius: 16)
     }
 }

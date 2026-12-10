@@ -6,6 +6,7 @@ cd "$ROOT_DIR"
 
 CONFIG="release"
 EDITION="all"
+OUTPUT_DIR="$ROOT_DIR/build"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -21,9 +22,13 @@ while [[ $# -gt 0 ]]; do
       EDITION="${2:-all}"
       shift 2
       ;;
+    --output-dir)
+      OUTPUT_DIR="${2:-$ROOT_DIR/build}"
+      shift 2
+      ;;
     *)
       echo "Unknown argument: $1" >&2
-      echo "Usage: $0 [--debug|--release] [--edition campus|public|all]" >&2
+      echo "Usage: $0 [--debug|--release] [--edition campus|public|all] [--output-dir <dir>]" >&2
       exit 1
       ;;
   esac
@@ -39,14 +44,8 @@ export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-/tmp/cmc}"
 render_shared_icons() {
   local icns_out="$1"
   local menubar_out="$2"
-  local build_tmp="$ROOT_DIR/build/tmp_icons"
-  rm -rf "$build_tmp"
-  mkdir -p "$build_tmp"
-  qlmanage -t -s 1024 -o "$build_tmp" "$ROOT_DIR/assets/fluxpace-icon.svg" >/dev/null 2>&1
-  qlmanage -t -s 36 -o "$build_tmp" "$ROOT_DIR/assets/fluxpace-menubar.svg" >/dev/null 2>&1
-  swift "$ROOT_DIR/scripts/generate_icon.swift" --from-png "$build_tmp/fluxpace-icon.svg.png" "$icns_out"
-  cp "$build_tmp/fluxpace-menubar.svg.png" "$menubar_out"
-  rm -rf "$build_tmp"
+  swift "$ROOT_DIR/scripts/generate_icon.swift" "$icns_out"
+  swift "$ROOT_DIR/scripts/generate_icon.swift" --menubar-png "$menubar_out"
 }
 
 build_edition() {
@@ -64,14 +63,14 @@ build_edition() {
     app_name="FluxPace-Campus"
     bundle_display_name="FluxPace 校内版"
     bundle_id="com.fluxpace.campus"
-    short_version="1.3.1-campus"
+    short_version="1.3.2-campus"
   else
     scratch_path="$ROOT_DIR/.build"
     extra_flags=()
     app_name="FluxPace"
     bundle_display_name="FluxPace"
     bundle_id="com.fluxpace.app"
-    short_version="1.3.1-public"
+    short_version="1.3.2-public"
   fi
 
   echo "==> Building $app_name ($CONFIG, edition=$target_edition)..."
@@ -81,18 +80,20 @@ build_edition() {
   bin_dir="$(swift build --disable-sandbox --scratch-path "$scratch_path" -c "$CONFIG" ${extra_flags[@]+"${extra_flags[@]}"} --show-bin-path)"
   local bin_path="$bin_dir/FluxPace"
 
-  local app_dir="$ROOT_DIR/build/$app_name.app"
+  local stage_dir="/tmp/fluxpace-stage-$$-$target_edition"
+  local app_dir="$stage_dir/$app_name.app"
   local contents_dir="$app_dir/Contents"
   local macos_dir="$contents_dir/MacOS"
   local resources_dir="$contents_dir/Resources"
   local icns_path="$resources_dir/AppIcon.icns"
   local menubar_path="$resources_dir/MenuBarIcon.png"
 
-  rm -rf "$app_dir"
+  rm -rf "$stage_dir"
   mkdir -p "$macos_dir" "$resources_dir"
 
   cp "$bin_path" "$macos_dir/FluxPace"
   chmod +x "$macos_dir/FluxPace"
+  vtool -set-build-version macos 14.0 26.5 -replace -output "$macos_dir/FluxPace" "$macos_dir/FluxPace"
 
   echo "==> Rendering AppIcon.icns & MenuBarIcon.png for $app_name..."
   render_shared_icons "$icns_path" "$menubar_path"
@@ -121,7 +122,9 @@ build_edition() {
   <key>CFBundleShortVersionString</key>
   <string>$short_version</string>
   <key>CFBundleVersion</key>
-  <string>5</string>
+  <string>6</string>
+  <key>DTSDKName</key>
+  <string>macosx26.5</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
@@ -136,13 +139,19 @@ EOF
 
   plutil -lint "$contents_dir/Info.plist"
 
-  echo "==> Ad-hoc code signing $app_name.app..."
+  echo "==> Ad-hoc code signing $app_name.app (staging in $stage_dir)..."
   export COPYFILE_DISABLE=1
   xattr -cr "$app_dir"
   find "$app_dir" -exec xattr -c {} + 2>/dev/null || true
   codesign --force --deep --sign - "$app_dir"
   codesign --verify --deep --strict "$app_dir"
-  echo "==> Ready: $app_dir"
+
+  mkdir -p "$OUTPUT_DIR"
+  local final_app_dir="$OUTPUT_DIR/$app_name.app"
+  rm -rf "$final_app_dir"
+  ditto --norsrc "$app_dir" "$final_app_dir"
+  rm -rf "$stage_dir"
+  echo "==> Ready: $final_app_dir"
 }
 
 case "$EDITION" in

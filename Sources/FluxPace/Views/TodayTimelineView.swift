@@ -14,7 +14,7 @@ struct TodayTimelineView: View {
     @State private var quickMinutes: Int = 30
     @State private var quickCategory: TaskCategory = .coding
 
-    private let hourHeight: CGFloat = 58
+    private let hourHeight: CGFloat = 84
 
     var body: some View {
         HSplitView {
@@ -186,28 +186,60 @@ struct TodayTimelineView: View {
                             }
                         }
                     }
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(14)
+                    .fluxContentCard(cornerRadius: 16)
                 }
             }
             .padding(16)
         }
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+        .fluxScrollEdgeSoft()
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.28))
     }
 
     private var timelineCanvas: some View {
-        let startHour = appState.timetable.isEmpty
-            ? max(0, min(22, appState.preferences.workStartHour))
-            : min(7, appState.preferences.workStartHour)
-        let endHour = appState.timetable.isEmpty
-            ? max(startHour + 1, min(24, appState.preferences.workEndHour + (appState.preferences.workEndMinute > 0 ? 1 : 0)))
-            : 23
+        let cal = Calendar.current
+        let today = Date()
+        let todayStart = cal.startOfDay(for: today)
+        let todayCourses = appState.courses(on: today)
+        let studyCourses = todayCourses.filter(\.isStudyPeriod)
+        let bounds = computeHourBounds(
+            today: today,
+            todayCourses: todayCourses,
+            externalBlocks: todayExternalBlocks,
+            scheduledTasks: appState.scheduledTodayTasks,
+            calendar: cal
+        )
+        let startHour = bounds.startHour
+        let endHour = bounds.endHour
         let totalHours = endHour - startHour
+        let gridStartDate = cal.date(byAdding: .hour, value: startHour, to: todayStart) ?? todayStart
+        let gridEndDate = cal.date(byAdding: .hour, value: endHour, to: todayStart) ?? todayStart.addingTimeInterval(TimeInterval(endHour * 3600))
+
+        let foregroundEntries = buildForegroundEntries(
+            today: today,
+            formalCourses: todayCourses.filter { !$0.isStudyPeriod },
+            externalBlocks: todayExternalBlocks,
+            scheduledTasks: appState.scheduledTodayTasks,
+            gridStartDate: gridStartDate,
+            gridEndDate: gridEndDate,
+            calendar: cal
+        )
+        let placements = Dictionary(
+            uniqueKeysWithValues: TimelineLayoutEngine.assignColumns(
+                foregroundEntries.map {
+                    TimelineLayoutInput(
+                        id: $0.id,
+                        startY: Double($0.y),
+                        endY: Double($0.y + $0.height + 2)
+                    )
+                }
+            ).map { ($0.id, $0) }
+        )
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(FlowFormatters.monthDay.string(from: Date()))
+                    Text(FlowFormatters.monthDay.string(from: today))
                         .font(.title3.weight(.semibold))
                     Spacer()
                     Text(
@@ -221,8 +253,13 @@ struct TodayTimelineView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
 
+                if !studyCourses.isEmpty {
+                    studyZonesPillBar(studyCourses)
+                        .padding(.horizontal, 16)
+                }
+
                 ZStack(alignment: .topLeading) {
-                    // Hour grid lines
+                    // 1. Hour grid lines
                     VStack(spacing: 0) {
                         ForEach(startHour..<endHour, id: \.self) { hour in
                             HStack(alignment: .top, spacing: 8) {
@@ -241,84 +278,287 @@ struct TodayTimelineView: View {
                         }
                     }
 
-                    // Lunch break band (when legacy mode)
+                    // 2. Non-interactive background bands (lunch break & study periods)
                     if !appState.preferences.useCustomStudyWindows && appState.preferences.breakEnabled {
                         breakBand(startHour: startHour)
+                            .allowsHitTesting(false)
                     }
 
-                    // Today's timetable courses & self-study periods
-                    ForEach(appState.courses(on: Date())) { course in
-                        timetableCourseBlock(course, gridStartHour: startHour)
+                    ForEach(studyCourses) { course in
+                        studyPeriodBackgroundBand(
+                            course,
+                            today: today,
+                            gridStartDate: gridStartDate,
+                            gridEndDate: gridEndDate,
+                            foregroundEntries: foregroundEntries,
+                            calendar: cal
+                        )
                     }
 
-                    // Calendar busy blocks (non-FluxPace)
-                    ForEach(todayExternalBlocks) { block in
-                        externalBlockView(block, gridStartHour: startHour)
+                    // 3. Foreground non-overlapping cards lane
+                    GeometryReader { geo in
+                        let laneWidth = max(120, geo.size.width)
+                        let gutter: CGFloat = 4
+                        ZStack(alignment: .topLeading) {
+                            ForEach(foregroundEntries) { entry in
+                                if let placement = placements[entry.id] {
+                                    let colCount = CGFloat(max(1, placement.columnCount))
+                                    let colWidth = max(48, (laneWidth - gutter * (colCount - 1)) / colCount)
+                                    let xOffset = CGFloat(placement.column) * (colWidth + gutter)
+                                    foregroundCardView(entry, width: colWidth)
+                                        .frame(width: colWidth, height: entry.height, alignment: .topLeading)
+                                        .clipped()
+                                        .offset(x: xOffset, y: entry.y)
+                                }
+                            }
+                        }
                     }
+                    .padding(.leading, 58)
+                    .padding(.trailing, 8)
+                    .frame(height: CGFloat(totalHours) * hourHeight)
 
-                    // Scheduled FluxPace tasks
-                    ForEach(appState.scheduledTodayTasks) { task in
-                        scheduledTaskBlock(task, gridStartHour: startHour)
-                    }
-
-                    // Current time indicator
+                    // 4. Current time indicator
                     currentTimeLine(gridStartHour: startHour, gridEndHour: endHour)
+                        .allowsHitTesting(false)
                 }
                 .frame(height: CGFloat(totalHours) * hourHeight + 16)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 20)
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+        .fluxScrollEdgeSoft()
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.28))
+    }
+
+    private func studyZonesPillBar(_ studyCourses: [CourseSlot]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Label("今日自习·可写作业时段", systemImage: "book.pages")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                ForEach(studyCourses) { course in
+                    Text("\(course.name) \(course.timeRangeString)")
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.green.opacity(0.11), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.green.opacity(0.28), lineWidth: 1))
+                }
+            }
+        }
+    }
+
+    private func computeHourBounds(
+        today: Date,
+        todayCourses: [CourseSlot],
+        externalBlocks: [CalendarBusyBlock],
+        scheduledTasks: [FlowTask],
+        calendar: Calendar
+    ) -> (startHour: Int, endHour: Int) {
+        var minStart = appState.preferences.workStartHour
+        var maxEnd = appState.preferences.workEndHour + (appState.preferences.workEndMinute > 0 ? 1 : 0)
+
+        if appState.preferences.useCustomStudyWindows {
+            let weekday = CourseSlot.isoWeekday(for: today, calendar: calendar)
+            for win in appState.preferences.studyWindows where win.isEnabled && win.weekdays.contains(weekday) {
+                minStart = min(minStart, win.startHour)
+                maxEnd = max(maxEnd, win.endHour + (win.endMinute > 0 ? 1 : 0))
+            }
+        }
+
+        for course in todayCourses {
+            minStart = min(minStart, course.startHour)
+            maxEnd = max(maxEnd, course.endHour + (course.endMinute > 0 ? 1 : 0))
+        }
+
+        for block in externalBlocks {
+            minStart = min(minStart, calendar.component(.hour, from: block.start))
+            let endHour = calendar.component(.hour, from: block.end)
+            let endMin = calendar.component(.minute, from: block.end)
+            let spanDay = calendar.isDate(block.start, inSameDayAs: block.end)
+            maxEnd = max(maxEnd, spanDay ? (endHour + (endMin > 0 ? 1 : 0)) : 24)
+        }
+
+        for task in scheduledTasks {
+            if let s = task.scheduledStart {
+                minStart = min(minStart, calendar.component(.hour, from: s))
+            }
+            if let e = task.scheduledEnd {
+                let endHour = calendar.component(.hour, from: e)
+                let endMin = calendar.component(.minute, from: e)
+                maxEnd = max(maxEnd, endHour + (endMin > 0 ? 1 : 0))
+            }
+        }
+
+        let clampedStart = max(0, min(22, minStart))
+        let clampedEnd = min(24, max(clampedStart + 1, maxEnd))
+        return (clampedStart, clampedEnd)
+    }
+
+    private func buildForegroundEntries(
+        today: Date,
+        formalCourses: [CourseSlot],
+        externalBlocks: [CalendarBusyBlock],
+        scheduledTasks: [FlowTask],
+        gridStartDate: Date,
+        gridEndDate: Date,
+        calendar: Calendar
+    ) -> [ForegroundTimelineEntry] {
+        var entries: [ForegroundTimelineEntry] = []
+
+        for course in formalCourses {
+            if let start = calendar.date(bySettingHour: course.startHour, minute: course.startMinute, second: 0, of: today),
+               let end = calendar.date(bySettingHour: course.endHour, minute: course.endMinute, second: 0, of: today),
+               let rect = blockGeometry(start: start, end: end, gridStartDate: gridStartDate, gridEndDate: gridEndDate) {
+                entries.append(
+                    ForegroundTimelineEntry(
+                        id: "course-\(course.id.uuidString)",
+                        start: start,
+                        end: end,
+                        y: rect.y,
+                        height: rect.height,
+                        kind: .formalCourse(course)
+                    )
+                )
+            }
+        }
+
+        for block in externalBlocks {
+            if let rect = blockGeometry(start: block.start, end: block.end, gridStartDate: gridStartDate, gridEndDate: gridEndDate) {
+                entries.append(
+                    ForegroundTimelineEntry(
+                        id: "ext-\(block.id)",
+                        start: block.start,
+                        end: block.end,
+                        y: rect.y,
+                        height: rect.height,
+                        kind: .externalBlock(block)
+                    )
+                )
+            }
+        }
+
+        for task in scheduledTasks {
+            if let start = task.scheduledStart,
+               let end = task.scheduledEnd,
+               let rect = blockGeometry(start: start, end: end, gridStartDate: gridStartDate, gridEndDate: gridEndDate) {
+                entries.append(
+                    ForegroundTimelineEntry(
+                        id: "task-\(task.id.uuidString)",
+                        start: start,
+                        end: end,
+                        y: rect.y,
+                        height: rect.height,
+                        kind: .scheduledTask(task)
+                    )
+                )
+            }
+        }
+
+        return entries
     }
 
     @ViewBuilder
-    private func timetableCourseBlock(_ course: CourseSlot, gridStartHour: Int) -> some View {
-        let cal = Calendar.current
-        let today = Date()
-        if let start = cal.date(bySettingHour: course.startHour, minute: course.startMinute, second: 0, of: today),
-           let end = cal.date(bySettingHour: course.endHour, minute: course.endMinute, second: 0, of: today),
-           let rect = blockGeometry(start: start, end: end, gridStartHour: gridStartHour) {
-            HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(course.isStudyPeriod ? Color.green.opacity(0.65) : Color.secondary.opacity(0.4))
-                    .frame(width: 3)
+    private func studyPeriodBackgroundBand(
+        _ course: CourseSlot,
+        today: Date,
+        gridStartDate: Date,
+        gridEndDate: Date,
+        foregroundEntries: [ForegroundTimelineEntry],
+        calendar: Calendar
+    ) -> some View {
+        if let start = calendar.date(bySettingHour: course.startHour, minute: course.startMinute, second: 0, of: today),
+           let end = calendar.date(bySettingHour: course.endHour, minute: course.endMinute, second: 0, of: today),
+           let rect = blockGeometry(start: start, end: end, gridStartDate: gridStartDate, gridEndDate: gridEndDate) {
+            let bandTop = rect.y
+            let bandBottom = rect.y + rect.height
+            let topIntersects = foregroundEntries.contains { $0.y < min(bandTop + 24, bandBottom) && ($0.y + $0.height) > bandTop }
+            let bottomIntersects = foregroundEntries.contains { $0.y < bandBottom && ($0.y + $0.height) > max(bandTop, bandBottom - 24) }
+            let badgeAlignment: Alignment? = {
+                guard rect.height >= 26 else { return nil }
+                if !topIntersects { return .topTrailing }
+                if !bottomIntersects { return .bottomTrailing }
+                return nil
+            }()
 
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text(course.name)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(course.isStudyPeriod ? .green : .secondary)
-                            .lineLimit(1)
-                        if course.isStudyPeriod {
-                            Text("可写作业")
-                                .font(.system(size: 9, weight: .semibold))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(Color.green.opacity(0.16), in: Capsule())
-                                .foregroundStyle(.green)
-                        }
-                    }
-                    if rect.height >= 36 {
-                        Text("\(course.timeRangeString)\(course.location.isEmpty ? "" : " · \(course.location)")")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.green.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.green.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                )
+                .overlay(alignment: badgeAlignment ?? .topTrailing) {
+                    if badgeAlignment != nil {
+                        Text("\(course.name) · 可写作业")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Color.green.opacity(0.85))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
                     }
                 }
-                Spacer()
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .frame(maxWidth: .infinity, minHeight: rect.height, maxHeight: rect.height, alignment: .topLeading)
-            .background(
-                (course.isStudyPeriod ? Color.green : Color.secondary).opacity(course.isStudyPeriod ? 0.08 : 0.09),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .padding(.leading, 58)
-            .padding(.trailing, 8)
-            .offset(y: rect.y)
+                .padding(.leading, 58)
+                .padding(.trailing, 8)
+                .frame(height: rect.height)
+                .offset(y: rect.y)
+                .allowsHitTesting(false)
         }
+    }
+
+    @ViewBuilder
+    private func foregroundCardView(_ entry: ForegroundTimelineEntry, width: CGFloat) -> some View {
+        switch entry.kind {
+        case let .formalCourse(course):
+            formalCourseCard(course, start: entry.start, end: entry.end, height: entry.height, width: width)
+        case let .externalBlock(block):
+            externalBlockCard(block, height: entry.height)
+        case let .scheduledTask(task):
+            scheduledTaskCard(task, start: entry.start, end: entry.end, height: entry.height, width: width)
+        }
+    }
+
+    private func formalCourseCard(_ course: CourseSlot, start: Date, end: Date, height: CGFloat, width: CGFloat) -> some View {
+        let isCompact = height < 36
+        return HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.indigo.opacity(0.55))
+                .frame(width: 3)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(course.name)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if isCompact && width > 150 {
+                        Spacer()
+                        Text(course.timeRangeString)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                if !isCompact {
+                    Text("\(FlowFormatters.timeOnly.string(from: start))–\(FlowFormatters.timeOnly.string(from: end))\(course.location.isEmpty ? "" : " · \(course.location)")")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, isCompact ? 3 : 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.indigo.opacity(0.09))
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.indigo.opacity(0.24), lineWidth: 1)
+        )
     }
 
     private var todayExternalBlocks: [CalendarBusyBlock] {
@@ -344,92 +584,92 @@ struct TodayTimelineView: View {
                         .foregroundStyle(.secondary)
                         .padding(6)
                 }
-                .padding(.leading, 56)
+                .padding(.leading, 58)
                 .padding(.trailing, 8)
                 .frame(height: max(18, h))
                 .offset(y: y)
         }
     }
 
-    @ViewBuilder
-    private func externalBlockView(_ block: CalendarBusyBlock, gridStartHour: Int) -> some View {
-        if let rect = blockGeometry(start: block.start, end: block.end, gridStartHour: gridStartHour) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(block.title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+    private func externalBlockCard(_ block: CalendarBusyBlock, height: CGFloat) -> some View {
+        let isCompact = height < 36
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(block.title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if !isCompact {
                 Text("\(FlowFormatters.timeOnly.string(from: block.start))–\(FlowFormatters.timeOnly.string(from: block.end)) · \(block.calendarTitle)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: rect.height, maxHeight: rect.height, alignment: .topLeading)
-            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.secondary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            )
-            .padding(.leading, 58)
-            .padding(.trailing, 8)
-            .offset(y: rect.y)
         }
+        .padding(.horizontal, 7)
+        .padding(.vertical, isCompact ? 3 : 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.secondary.opacity(0.12))
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.26), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        )
     }
 
-    @ViewBuilder
-    private func scheduledTaskBlock(_ task: FlowTask, gridStartHour: Int) -> some View {
-        if let start = task.scheduledStart,
-           let end = task.scheduledEnd,
-           let rect = blockGeometry(start: start, end: end, gridStartHour: gridStartHour) {
-            let isSelected = selectedTaskID == task.id || appState.activeTaskID == task.id
-            Button {
-                selectedTaskID = task.id
-            } label: {
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(task.category.tintColor)
-                        .frame(width: 4)
+    private func scheduledTaskCard(_ task: FlowTask, start: Date, end: Date, height: CGFloat, width: CGFloat) -> some View {
+        let isSelected = selectedTaskID == task.id || appState.activeTaskID == task.id
+        let isCompact = height < 36
+        return Button {
+            selectedTaskID = task.id
+        } label: {
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(task.category.tintColor)
+                    .frame(width: 4)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(task.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Spacer()
-                            if task.status == .inProgress {
-                                Label("进行中", systemImage: "waveform")
-                                    .font(.caption2)
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                            Text("\(task.activePlannedMinutes)m")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        if rect.height >= 42 {
-                            Text("\(FlowFormatters.timeOnly.string(from: start))–\(FlowFormatters.timeOnly.string(from: end))\(task.scheduleReason.map { " · \($0)" } ?? "")")
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(task.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 2)
+                        if task.status == .inProgress && width > 140 {
+                            Label("进行中", systemImage: "waveform")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .foregroundStyle(Color.accentColor)
                         }
+                        Text("\(task.activePlannedMinutes)m")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    if !isCompact {
+                        Text("\(FlowFormatters.timeOnly.string(from: start))–\(FlowFormatters.timeOnly.string(from: end))\(task.scheduleReason.map { " · \($0)" } ?? "")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(maxWidth: .infinity, minHeight: rect.height, maxHeight: rect.height, alignment: .topLeading)
-                .background(task.category.tintColor.opacity(isSelected ? 0.22 : 0.13), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(isSelected ? task.category.tintColor : task.category.tintColor.opacity(0.35), lineWidth: isSelected ? 1.5 : 1)
-                )
             }
-            .buttonStyle(.plain)
-            .padding(.leading, 58)
-            .padding(.trailing, 8)
-            .offset(y: rect.y)
+            .padding(.horizontal, 7)
+            .padding(.vertical, isCompact ? 3 : 5)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(task.category.tintColor.opacity(isSelected ? 0.24 : 0.14))
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(isSelected ? task.category.tintColor : task.category.tintColor.opacity(0.38), lineWidth: isSelected ? 1.5 : 1)
+            )
         }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -454,16 +694,20 @@ struct TodayTimelineView: View {
         }
     }
 
-    private func blockGeometry(start: Date, end: Date, gridStartHour: Int) -> (y: CGFloat, height: CGFloat)? {
-        let cal = Calendar.current
-        let startH = cal.component(.hour, from: start)
-        let startM = cal.component(.minute, from: start)
-        let startOffsetMins = (startH - gridStartHour) * 60 + startM
-        let durationMins = max(15, Int(end.timeIntervalSince(start) / 60))
-        guard startOffsetMins + durationMins > 0 else { return nil }
-        let clampedStart = max(0, startOffsetMins)
-        let y = CGFloat(clampedStart) / 60.0 * hourHeight
-        let height = max(26, CGFloat(durationMins) / 60.0 * hourHeight)
+    private func blockGeometry(
+        start: Date,
+        end: Date,
+        gridStartDate: Date,
+        gridEndDate: Date
+    ) -> (y: CGFloat, height: CGFloat)? {
+        let clampedStart = max(start, gridStartDate)
+        let clampedEnd = min(end, gridEndDate)
+        guard clampedEnd > clampedStart else { return nil }
+        let startMins = clampedStart.timeIntervalSince(gridStartDate) / 60.0
+        let durationMins = clampedEnd.timeIntervalSince(clampedStart) / 60.0
+        let y = CGFloat(startMins) / 60.0 * hourHeight
+        let rawHeight = CGFloat(durationMins) / 60.0 * hourHeight
+        let height = max(20, rawHeight - 2)
         return (y, height)
     }
 
@@ -482,7 +726,8 @@ struct TodayTimelineView: View {
             }
             .padding(14)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .fluxScrollEdgeSoft()
+        .background(.ultraThinMaterial.opacity(0.45))
     }
 
     private var inspectedTask: FlowTask? {
@@ -523,13 +768,13 @@ struct TodayTimelineView: View {
                 Button("排期") {
                     submitQuickAdd()
                 }
-                .buttonStyle(.borderedProminent)
+                .fluxGlassButton(prominent: true)
                 .controlSize(.small)
                 .disabled(quickTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(12)
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private func submitQuickAdd() {
@@ -583,32 +828,34 @@ struct TodayTimelineView: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                if isActive && appState.isTimerRunning {
-                    Button("暂停") { appState.pauseFocus() }
-                        .buttonStyle(.borderedProminent)
+            FluxGlassGroup(spacing: 6) {
+                HStack(spacing: 6) {
+                    if isActive && appState.isTimerRunning {
+                        Button("暂停") { appState.pauseFocus() }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
+                    } else {
+                        Button("开始专注") { appState.startFocus(taskID: task.id) }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
+                    }
+
+                    Button("完成") { appState.completeTask(taskID: task.id) }
+                        .fluxGlassButton(prominent: false)
                         .controlSize(.small)
-                } else {
-                    Button("开始专注") { appState.startFocus(taskID: task.id) }
-                        .buttonStyle(.borderedProminent)
+
+                    Button("+15m") { appState.extendTask(taskID: task.id, byMinutes: 15) }
+                        .fluxGlassButton(prominent: false)
+                        .controlSize(.small)
+
+                    Button("重排") { appState.snoozeAndReschedule(taskID: task.id) }
+                        .fluxGlassButton(prominent: false)
                         .controlSize(.small)
                 }
-
-                Button("完成") { appState.completeTask(taskID: task.id) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                Button("+15m") { appState.extendTask(taskID: task.id, byMinutes: 15) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                Button("重排") { appState.snoozeAndReschedule(taskID: task.id) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
             }
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(14)
+        .fluxContentCard(cornerRadius: 16, highlightColor: isActive ? Color.accentColor : nil)
     }
 
     private var unscheduledQueueSection: some View {
@@ -655,4 +902,19 @@ struct TodayTimelineView: View {
             }
         }
     }
+}
+
+private struct ForegroundTimelineEntry: Identifiable {
+    enum Kind {
+        case formalCourse(CourseSlot)
+        case externalBlock(CalendarBusyBlock)
+        case scheduledTask(FlowTask)
+    }
+
+    let id: String
+    let start: Date
+    let end: Date
+    let y: CGFloat
+    let height: CGFloat
+    let kind: Kind
 }

@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct FluxPaceApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
     @State private var appState: AppState
     @State private var captureController: FloatingCapturePanelController
 
@@ -51,7 +52,15 @@ struct FluxPaceApp: App {
             }
         }
         .defaultSize(width: 1140, height: 740)
+        .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("偏好设置...") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "settings")
+                }
+                .keyboardShortcut(",", modifiers: [.command])
+            }
             CommandGroup(replacing: .newItem) {
                 Button("快速捕获任务 / 笔记") {
                     captureController.toggle()
@@ -94,24 +103,25 @@ struct FluxPaceApp: App {
         .windowResizability(.contentSize)
     }
 
+    private static let cachedMenuBarTemplateImage: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 2.0, y: 3.0, width: 9.5, height: 3.2), xRadius: 1.6, yRadius: 1.6).fill()
+            NSBezierPath(ovalIn: NSRect(x: 12.8, y: 3.0, width: 3.2, height: 3.2)).fill()
+            NSBezierPath(roundedRect: NSRect(x: 2.0, y: 7.4, width: 9.2, height: 3.2), xRadius: 1.6, yRadius: 1.6).fill()
+            NSBezierPath(roundedRect: NSRect(x: 2.0, y: 11.8, width: 5.2, height: 3.2), xRadius: 1.6, yRadius: 1.6).fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+
     @ViewBuilder
     private var menuBarIconView: some View {
         if appState.activeTask != nil {
             Image(systemName: appState.menuBarSymbol)
-        } else if let nsImage = loadMenuBarTemplateImage() {
-            Image(nsImage: nsImage)
         } else {
-            Image(systemName: appState.menuBarSymbol)
+            Image(nsImage: Self.cachedMenuBarTemplateImage)
         }
-    }
-
-    private func loadMenuBarTemplateImage() -> NSImage? {
-        guard let iconURL = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
-              let nsImage = NSImage(contentsOf: iconURL) else {
-            return nil
-        }
-        nsImage.size = NSSize(width: 18, height: 18)
-        nsImage.isTemplate = true
-        return nsImage
     }
 }

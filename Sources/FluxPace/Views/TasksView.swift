@@ -12,27 +12,7 @@ struct TasksView: View {
     @State private var searchText: String = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Picker("", selection: $filter) {
-                    ForEach(TaskFilter.allCases, id: \.self) { f in
-                        Text(f.rawValue).tag(f)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 220)
-
-                Spacer()
-
-                Text("共 \(filteredTasks.count) 项")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-
-            Divider()
-
+        Group {
             if filteredTasks.isEmpty {
                 ContentUnavailableView(
                     filter == .active ? "暂无活跃任务" : "暂无已完成任务",
@@ -42,16 +22,29 @@ struct TasksView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    ForEach(filteredTasks) { task in
-                        TaskRowCard(appState: appState, task: task)
+                    Section("共 \(filteredTasks.count) 项") {
+                        ForEach(filteredTasks) { task in
+                            TaskRowCard(appState: appState, task: task)
+                        }
                     }
                 }
                 .listStyle(.inset)
+                .fluxScrollEdgeSoft()
             }
         }
         .searchable(text: $searchText, prompt: "搜索任务标题或分类")
         .navigationTitle("任务池")
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("", selection: $filter) {
+                    ForEach(TaskFilter.allCases, id: \.self) { f in
+                        Text(f.rawValue).tag(f)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 220)
+            }
+
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     appState.rescheduleAll(fromNow: true, showFeedback: true)

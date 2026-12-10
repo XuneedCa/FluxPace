@@ -17,10 +17,7 @@ struct TimetableView: View {
     @State private var showAddCourse = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-            Divider()
-
+        Group {
             switch subTab {
             case .weeklyGrid:
                 weeklyGridView
@@ -38,6 +35,38 @@ struct TimetableView: View {
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 240)
+            }
+
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    showWebSheet = true
+                } label: {
+                    Label("教务系统抓取", systemImage: "globe")
+                }
+
+                Button {
+                    showAddCourse = true
+                } label: {
+                    Label("添加课程", systemImage: "plus")
+                }
+
+                Menu {
+                    Button {
+                        showPasteSheet = true
+                    } label: {
+                        Label("粘贴 / 截图 AI 识别", systemImage: "sparkles.rectangle.stack")
+                    }
+
+                    Divider()
+
+                    Button {
+                        appState.loadSampleTimetableData()
+                    } label: {
+                        Label("加载示例课表（含晚自习）", systemImage: "wand.and.stars")
+                    }
+                } label: {
+                    Label("更多课程操作", systemImage: "ellipsis.circle")
+                }
             }
         }
         .sheet(isPresented: $showWebSheet) {
@@ -58,55 +87,6 @@ struct TimetableView: View {
         }
     }
 
-    private var headerBar: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                let regularCount = appState.timetable.filter { !$0.isStudyPeriod }.count
-                let studyCount = appState.timetable.filter(\.isStudyPeriod).count
-                Text("当前已导入 \(regularCount) 节正式课 · \(studyCount) 节自习/晚自习（自动纳入可写作业时段）")
-                    .font(.subheadline.weight(.medium))
-                Text("排期引擎仅在你设定的「作业可用时段」及课表中的「自习/晚自习」内安排作业，并自动避开正式上课时间。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Button {
-                showWebSheet = true
-            } label: {
-                Label("教务系统抓取", systemImage: "globe")
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-
-            Button {
-                showPasteSheet = true
-            } label: {
-                Label("粘贴/截图识别", systemImage: "sparkles.rectangle.stack")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-
-            Button {
-                showAddCourse = true
-            } label: {
-                Label("添加课程", systemImage: "plus")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-
-            Button("示例课表") {
-                appState.loadSampleTimetableData()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.regularMaterial)
-    }
-
     private var weeklyGridView: some View {
         Group {
             if appState.timetable.isEmpty {
@@ -121,26 +101,43 @@ struct TimetableView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 460)
-                    HStack(spacing: 10) {
-                        Button("登录教务系统抓取") { showWebSheet = true }
-                            .buttonStyle(.borderedProminent)
-                        Button("粘贴/截图 AI 识别") { showPasteSheet = true }
-                            .buttonStyle(.bordered)
-                        Button("加载示例课表（含晚自习）") { appState.loadSampleTimetableData() }
-                            .buttonStyle(.bordered)
+                    FluxGlassGroup(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button("登录教务系统抓取") { showWebSheet = true }
+                                .fluxGlassButton(prominent: true)
+                            Button("粘贴/截图 AI 识别") { showPasteSheet = true }
+                                .fluxGlassButton(prominent: false)
+                            Button("加载示例课表（含晚自习）") { appState.loadSampleTimetableData() }
+                                .fluxGlassButton(prominent: false)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(32)
             } else {
+                let regularCount = appState.timetable.filter { !$0.isStudyPeriod }.count
+                let studyCount = appState.timetable.filter(\.isStudyPeriod).count
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 7), spacing: 10) {
-                        ForEach(1...7, id: \.self) { day in
-                            dayColumn(weekday: day)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("已导入 \(regularCount) 节正式课 · \(studyCount) 节自习/晚自习（自动纳入可写作业时段）")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("排期自动避开正式上课时间")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 7), spacing: 10) {
+                            ForEach(1...7, id: \.self) { day in
+                                dayColumn(weekday: day)
+                            }
                         }
                     }
-                    .padding(16)
+                    .padding(18)
                 }
+                .fluxScrollEdgeSoft()
             }
         }
     }
@@ -180,8 +177,8 @@ struct TimetableView: View {
                 }
             }
         }
-        .padding(8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(10)
+        .fluxContentCard(cornerRadius: 16)
     }
 
     private func courseCard(_ course: CourseSlot) -> some View {
@@ -264,41 +261,45 @@ private struct StudyWindowsEditorView: View {
                     Text("自定义每周作业可用时间段")
                         .font(.headline)
                     Spacer()
-                    Button("添加晚自习 (19:00–21:30)") {
-                        windows.append(StudyWindow(
-                            label: "晚自习专注",
-                            weekdays: [1, 2, 3, 4, 5],
-                            startHour: 19,
-                            startMinute: 0,
-                            endHour: 21,
-                            endMinute: 30,
-                            isEnabled: true
-                        ))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    FluxGlassGroup(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button("添加晚自习 (19:00–21:30)") {
+                                windows.append(StudyWindow(
+                                    label: "晚自习专注",
+                                    weekdays: [1, 2, 3, 4, 5],
+                                    startHour: 19,
+                                    startMinute: 0,
+                                    endHour: 21,
+                                    endMinute: 30,
+                                    isEnabled: true
+                                ))
+                            }
+                            .fluxGlassButton(prominent: false)
+                            .controlSize(.small)
 
-                    Button {
-                        windows.append(StudyWindow(
-                            label: "新作业时段",
-                            weekdays: [1, 2, 3, 4, 5],
-                            startHour: 18,
-                            startMinute: 30,
-                            endHour: 21,
-                            endMinute: 0,
-                            isEnabled: true
-                        ))
-                    } label: {
-                        Label("新增时段", systemImage: "plus")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                            Button {
+                                windows.append(StudyWindow(
+                                    label: "新作业时段",
+                                    weekdays: [1, 2, 3, 4, 5],
+                                    startHour: 18,
+                                    startMinute: 30,
+                                    endHour: 21,
+                                    endMinute: 0,
+                                    isEnabled: true
+                                ))
+                            } label: {
+                                Label("新增时段", systemImage: "plus")
+                            }
+                            .fluxGlassButton(prominent: false)
+                            .controlSize(.small)
 
-                    Button("应用并立即重排") {
-                        applyChanges()
+                            Button("应用并立即重排") {
+                                applyChanges()
+                            }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
                 }
 
                 ForEach($windows) { $window in
@@ -307,8 +308,9 @@ private struct StudyWindowsEditorView: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(18)
         }
+        .fluxScrollEdgeSoft()
         .onAppear {
             windows = appState.preferences.studyWindows
             useCustomWindows = appState.preferences.useCustomStudyWindows
@@ -404,8 +406,8 @@ private struct StudyWindowCard: View {
                 }
             }
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(14)
+        .fluxContentCard(cornerRadius: 16)
     }
 }
 

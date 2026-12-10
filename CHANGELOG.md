@@ -2,6 +2,24 @@
 
 All notable changes to **FluxPace** (formerly FlowBlock) are documented in this file.
 
+## [v1.3.2-public / v1.3.2-campus] - 2026-12-10
+
+### Changed & Fixed
+- **macOS 26 (Tahoe) 原生 Liquid Glass 界面升级**：
+  - `build_app.sh` 通过 `vtool` 写入 Mach-O `sdk 26.5` 链接标记并注入 `DTSDKName = macosx26.5`（移除兼容性降级模式，同时向下兼容 macOS 14+），全面解锁 Tahoe 悬浮侧边栏与融合工具栏（`.windowToolbarStyle(.unified)`）。
+  - 在 `Theme.swift` 新增 `FluxGlassGroup`、`fluxGlassSurface`、`fluxGlassButton`、`fluxScrollEdgeSoft` 与 `fluxContentCard`：严格遵守「功能层用 Liquid Glass、内容层用标准材质」分层规范，所有自定义玻璃表面均适配 `accessibilityReduceTransparency` 无障碍兜底，纯图标按钮补齐 `.accessibilityLabel`。
+  - 统一重构 `DashboardView`（分组侧边栏 + 原生 `.badge`）、`MenuBarView`（控制中心风格弹窗 + 26pt 等宽倒计时）、`FloatingCapturePanel`（Spotlight 风格 24pt 圆角 Liquid Glass HUD）、`ManageBacView` / `TimetableView` / `TasksView` / `NotesView`（收拢操作进 `.toolbar`）、`InsightsView` 及 `SettingsView`（`.formStyle(.grouped)`）。
+- **今日排期时间轴无重叠并列布局**：
+  - 在 `FluxPaceCore` 新增 `TimelineLayoutEngine`（含 4 项 `TimelineLayoutEngineTests` 单元测试，全套测试 28/28 通过），自动将同时段或视觉相撞的日程卡片拆分到互不重叠的并排多列。
+  - 将课表中的 **「晚自习 / 自习课」** 转为顶部胶囊提示条与底层柔和虚线背景带，彻底消除卡片堆叠遮挡。
+- **菜单栏图标、App 图标与弹窗列表修复**：
+  - `FluxPaceApp.swift` 改用透明画布矢量绘制 18×18 模板图标（`isTemplate = true`），彻底解决深色菜单栏渲染为实心白块的问题；`generate_icon.swift` 新增 `AppIcon.icns` 圆角矩形透明裁切与 `--menubar-png` 透明生成器。
+  - 修复菜单栏弹窗「今日时间轴」列表在 `MenuBarExtra(.window)` 中高度塌陷的显示缺陷。
+
+### Added
+- **Spec-Driven Development 远期规划 PRD**：
+  - 在仓库新增 [SPEC.md](SPEC.md) 与 [spec/capability-map.md](spec/capability-map.md)，完整沉淀 V1.x 基线规格及 V2/V3 远期规划（`core-crossplatform`、`sync-engine`、`ios-companion`、`voice-capture`、`clipboard-file-hub`、`lms-connectors`、`adaptive-scheduler-v2`、`on-device-ai`、`knowledge-integrations`、`distribution-pipeline`）。
+
 ## [v1.3.1-public / v1.3.1-campus] - 2026-12-10
 
 ### Changed
