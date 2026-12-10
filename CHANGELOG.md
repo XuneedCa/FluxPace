@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to **FlowBlock** are documented in this file.
+
+## [v1.3.0-public / v1.3.0-campus] - 2026-12-10
+
+### Added
+- **AI 接口与模型选择全面升级**：
+  - OpenAI 兼容接口新增常用域名下拉框（OpenAI 官方、DeepSeek、硅基流动 SiliconFlow、阿里云百炼 DashScope、OpenRouter、智谱 BigModel、Moonshot Kimi、Groq），最后一栏支持「自定义...」。
+  - 模型名称改为下拉选择框（各服务商预设模型 + 最后一栏「自定义...」），并新增 **「拉取模型」** 按钮直接查询 `/models` 接口动态加载可用模型。
+- **ManageBac 过滤非任务评分项**：
+  - 新增 `AcademicWorkType.nonTaskScore`，在本地分类器、AI 网页解析与 `AcademicPlanner` 中自动滤除 `Class Performance`、`Participation`、`Attendance`、`Behavior`、`Term/Overall Grade`、`课堂表现`、`平时分`、`出勤` 等非交付评分项；支持在 ManageBac 页面查看已滤除条目并一键恢复。
+- **教务系统课表抓取 + 自定义作业时段 + 晚自习自动纳入**：
+  - 主窗口新增 **「课表与时段」** Tab，包含周一～周日可视化周课表网格与「作业可用时段」自定义编辑器（默认包含工作日放学后与晚自习 `18:30–22:00` 及周末时段）。
+  - 新增内置教务浏览器（`TimetableWebSheet`）与「粘贴/截图 AI 识别课表」，支持从教务系统表格与同源 `iframe` 中自动提取课程表，并自动将「晚自习 / 自习课 / Study Hall」标为**可写作业时段**。
+  - 升级 `SchedulingEngine`：精确按「自定义作业时段 ∪ 自习/晚自习」扣除「正式上课时间（含课间缓冲）+ EventKit 日历日程」排期；并在「今日时间轴」与「多日排期总览」中同步显示当天课程。
+- **双版本独立打包（校内专供版 & 对外通用版）+ 共享数据 & iCloud Drive 同步**：
+  - `build_app.sh` 支持 `--edition campus | public | all`：
+    - 校内专供版（`FlowBlock-Campus.app`，`com.flowblock.campus`）默认预填 `https://sdgj.managebac.cn` 与 `https://student.hyqzedu.com/`（可自由修改，也可一键恢复校内默认）。
+    - 对外通用版（`FlowBlock.app`，`com.flowblock.app`）两个域名默认留空。
+  - 两版本默认共用 `~/Library/Application Support/FlowBlock/` 同一份数据；并在设置中新增 **「开启 iCloud Drive 同步」**，将数据实时保存至 iCloud 云盘 `FlowBlock` 目录并导出可读快照 `ScheduleOverview.md` 供手机随时查看与后续移动端衔接。
+
+## [v1.2.0] - 2026-12-10
+
+### Added
+- **AI 驱动的 ManageBac 网页内容理解**：
+  - 升级内置网页浏览器（`ManageBacWebSheet`），在自动探测 `.ics` 订阅链接的同时，支持直接抽取渲染后的完整页面文本（含同源 `iframe`）与视口截图，调用 **Gemini 多模态 / OpenAI 兼容接口 / 本地 Ollama** 精准识别页面上的作业、考试与截止日期。
+  - 若配置的 OpenAI 兼容或 Ollama 模型不支持图像输入，自动降级为纯文本重试；未配置 API Key 或离线时回退至本地 `ManageBacTextFallbackParser` 规则提取并给出明确引导。
+  - 新增抓取结果确认侧边栏（支持逐项勾选、修改学术任务类型并一键导入排期）及「Tasks 页 / Calendar 页」快捷跳转。
+  - 新增 **「粘贴网页/截图 AI 提取」** 独立入口，方便直接复制 Safari/Chrome 已登录页面内容或截图进行提取。
+- **使用设计稿 SVG 生成应用图标与菜单栏图标**：
+  - `build_app.sh` 现直接渲染 `assets/flowblock-icon.svg` 生成多分辨率 `AppIcon.icns`，并渲染 `assets/flowblock-menubar.svg` 为菜单栏 Template 图标（`MenuBarIcon.png`）。
+- **新增 `CHANGELOG.md`** 记录版本演进历史。
+
+## [v1.1.0] - 2026-12-10
+
+### Added
+- **主窗口 + 菜单栏双形态桌面应用**：
+  - 切换为标准 macOS 桌面应用（`LSUIElement = false`，Dock 图标常驻），启动即打开 `1140×740` 主看板，并支持 `⌘N` / `⌘⇧R` / `⌘⇧M` 菜单栏快捷键。
+  - 「日程排期」新增 **「今日时间轴 | 多日排期总览」** 切换，直观查看未来 14 天排期分布。
+- **ManageBac 自动拉取 DDL 与智能跨天拆解**：
+  - 实现 RFC 5545 `ICSParser` 与 `ManageBacService`，支持 `.ics` / `webcal://` 自动订阅同步、本地 `.ics` 导入与内置 `WKWebView` 登录入口。
+  - 实现 `AcademicPlanner` 与 `SchedulingEngine` 跨天分散约束：Exam / Quiz 自动规划考前多天间隔复习；Project / Essay / Presentation / Lab Report / IA / EE 自动规划较长总工时并强制分散到不同日期执行，绝不挤在同一天。
+
+## [v1.0.0] - 2026-12-10
+
+### Added
+- **零摩擦全局捕获（`⌥ Space`）**：悬浮速记面板支持文字、剪贴板图文一键粘贴、图片拖入、Vision 本地 OCR 与 AI 多模态解析；任务自动拆解微步骤，笔记自动导出为 YAML Frontmatter Markdown（支持 Obsidian 目录）。
+- **EventKit 原生系统日历联动**：自动读取已有日程避让空闲缝隙，并将时间块写回 `FlowBlock` 专用日历。
+- **菜单栏防拖延驾驶舱**：等宽倒计时、微步骤勾选、开始/暂停/完成/`+15m`/拖延重排。
+- **自适应耗时学习引擎与 Swift Charts 洞察**：基于 Bayesian 收缩 + EWMA 指数加权动态学习各分类偏差系数与时段专注效率分。

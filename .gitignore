@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+.build-campus/
+.swiftpm/
+build/
+*.xcuserstate
+*.xcodeproj
+xcuserdata/
