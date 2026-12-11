@@ -687,6 +687,8 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public var classBufferMinutes: Int
     public var filterNonTaskScores: Bool
     public var cachedModels: [String]
+    public var syncTimetableToCalendar: Bool
+    public var hasRequestedCalendarPermissionOnLaunch: Bool
 
     public init(
         workStartHour: Int = 9,
@@ -724,7 +726,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         includeStudyPeriodClasses: Bool = true,
         classBufferMinutes: Int = 5,
         filterNonTaskScores: Bool = true,
-        cachedModels: [String] = []
+        cachedModels: [String] = [],
+        syncTimetableToCalendar: Bool = false,
+        hasRequestedCalendarPermissionOnLaunch: Bool = false
     ) {
         self.workStartHour = workStartHour
         self.workStartMinute = workStartMinute
@@ -762,6 +766,8 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         self.classBufferMinutes = max(0, classBufferMinutes)
         self.filterNonTaskScores = filterNonTaskScores
         self.cachedModels = cachedModels
+        self.syncTimetableToCalendar = syncTimetableToCalendar
+        self.hasRequestedCalendarPermissionOnLaunch = hasRequestedCalendarPermissionOnLaunch
     }
 
     public init(from decoder: Decoder) throws {
@@ -807,6 +813,8 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         classBufferMinutes = max(0, try c.decodeIfPresent(Int.self, forKey: .classBufferMinutes) ?? 5)
         filterNonTaskScores = try c.decodeIfPresent(Bool.self, forKey: .filterNonTaskScores) ?? true
         cachedModels = try c.decodeIfPresent([String].self, forKey: .cachedModels) ?? []
+        syncTimetableToCalendar = try c.decodeIfPresent(Bool.self, forKey: .syncTimetableToCalendar) ?? false
+        hasRequestedCalendarPermissionOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .hasRequestedCalendarPermissionOnLaunch) ?? false
     }
 
     private enum LegacyCodingKeys: String, CodingKey {

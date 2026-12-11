@@ -350,6 +350,17 @@ public final class AppState {
         }
     }
 
+    public func requestCalendarPermissionOnFirstLaunchIfNeeded() async {
+        guard !preferences.hasRequestedCalendarPermissionOnLaunch,
+              calendarService.authorizationState == .notDetermined,
+              Bundle.main.bundleURL.pathExtension == "app" else {
+            return
+        }
+        preferences.hasRequestedCalendarPermissionOnLaunch = true
+        persistence.savePreferences(preferences)
+        await requestCalendarPermission()
+    }
+
     public func rescheduleAll(fromNow: Bool = true, showFeedback: Bool = true) {
         refreshCalendarState()
         let anchor = fromNow ? Date() : Calendar.current.startOfDay(for: Date())
@@ -404,9 +415,70 @@ public final class AppState {
                     tasks[idx].calendarEventID = nil
                 }
             }
+            let timetableToSync = preferences.syncTimetableToCalendar ? timetable : []
+            _ = try calendarService.syncTimetable(
+                timetableToSync,
+                horizonDays: max(14, preferences.schedulingHorizonDays),
+                calendarName: preferences.fluxPaceCalendarName
+            )
             refreshCalendarState()
         } catch {
             showBanner("日历写回失败：\(error.localizedDescription)", style: .warning)
+        }
+    }
+
+    public func setSyncTimetableToCalendar(_ enabled: Bool) {
+        preferences.syncTimetableToCalendar = enabled
+        persistence.savePreferences(preferences)
+
+        if enabled && !calendarService.authorizationState.canReadAndWrite {
+            Task { await requestCalendarPermission() }
+            return
+        }
+        guard calendarService.authorizationState.canReadAndWrite else {
+            refreshCalendarState()
+            showBanner(enabled ? "已开启课表写入日历（授权日历权限后生效）。" : "已关闭课表写入系统日历。", style: .info)
+            return
+        }
+
+        do {
+            let count = try calendarService.syncTimetable(
+                enabled ? timetable : [],
+                horizonDays: max(14, preferences.schedulingHorizonDays),
+                calendarName: preferences.fluxPaceCalendarName
+            )
+            refreshCalendarState()
+            if enabled {
+                showBanner("已将未来 14 天课表写入系统日历（共 \(count) 节）。", style: .success)
+            } else {
+                showBanner("已关闭课表写入日历，并移除已同步的课表日程。", style: .info)
+            }
+        } catch {
+            showBanner("课表日历同步失败：\(error.localizedDescription)", style: .warning)
+        }
+    }
+
+    public func clearAllCalendarWrites() {
+        refreshCalendarState()
+        guard calendarService.authorizationState.canReadAndWrite else {
+            showBanner("尚未获得系统日历读写权限，无法清理日历写入。", style: .warning)
+            return
+        }
+
+        do {
+            let removed = try calendarService.clearAllFluxPaceEvents(calendarName: preferences.fluxPaceCalendarName)
+            for idx in tasks.indices {
+                tasks[idx].calendarEventID = nil
+            }
+            persistence.saveTasks(tasks)
+            refreshCalendarState()
+            if removed > 0 {
+                showBanner("已一键清空 FluxPace 写入系统日历的 \(removed) 条日程。", style: .success)
+            } else {
+                showBanner("系统日历中暂无 FluxPace 写入的日程。", style: .info)
+            }
+        } catch {
+            showBanner("清空日历写入失败：\(error.localizedDescription)", style: .warning)
         }
     }
 

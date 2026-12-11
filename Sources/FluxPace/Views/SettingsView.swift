@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var connectionStatus: String?
     @State private var isTestingConnection = false
     @State private var showResetAlert = false
+    @State private var showClearCalendarAlert = false
 
     @State private var selectedOpenAIPreset: OpenAIEndpointPreset = .openai
     @State private var useCustomModelInput: Bool = false
@@ -224,8 +225,37 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("自动将排期写回系统日历", isOn: $draftPrefs.calendarSyncEnabled)
+                Toggle(
+                    "同时将课表写入系统日历（含晚自习标记）",
+                    isOn: Binding(
+                        get: { appState.preferences.syncTimetableToCalendar },
+                        set: { newValue in
+                            draftPrefs.syncTimetableToCalendar = newValue
+                            appState.setSyncTimetableToCalendar(newValue)
+                        }
+                    )
+                )
                 TextField("专用日历名称", text: $draftPrefs.fluxPaceCalendarName)
                     .textFieldStyle(.roundedBorder)
+
+                HStack {
+                    Button("一键清空 FluxPace 写入的日历日程", role: .destructive) {
+                        showClearCalendarAlert = true
+                    }
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .disabled(!appState.calendarAuthState.canReadAndWrite)
+
+                    Spacer()
+                }
+                .alert("确认清空 FluxPace 写入的系统日历日程？", isPresented: $showClearCalendarAlert) {
+                    Button("取消", role: .cancel) {}
+                    Button("确认清空", role: .destructive) {
+                        appState.clearAllCalendarWrites()
+                    }
+                } message: {
+                    Text("将仅删除由 FluxPace 写入系统日历的任务块和课表事件，你在其他日历中的个人日程不会受影响。")
+                }
             }
 
             Section("ManageBac 与教务系统") {

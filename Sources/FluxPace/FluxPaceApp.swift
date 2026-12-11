@@ -50,6 +50,9 @@ struct FluxPaceApp: App {
             .onAppear {
                 appDelegate.captureController = captureController
             }
+            .task {
+                await appState.requestCalendarPermissionOnFirstLaunchIfNeeded()
+            }
         }
         .defaultSize(width: 1140, height: 740)
         .windowToolbarStyle(.unified)

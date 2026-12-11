@@ -2,7 +2,7 @@
 
 > Status: Draft (awaiting review)
 > Project Root: `/Users/xujunyuan/Documents/dev/FluxPace`
-> Last Updated: 2026-12-10
+> Last Updated: 2026-12-11
 
 ---
 
@@ -15,6 +15,7 @@
 3. **双版本并行维护**：持续以同一套代码库 + 编译宏 `CAMPUS_EDITION` 产出 **对外通用版（`FluxPace.app` / `com.fluxpace.app`）** 与 **校内专供版（`FluxPace-Campus.app` / `com.fluxpace.campus`）**，仅在默认校园域名上区分，底层数据格式与同步目录完全通用。
 4. **Apple 现代视觉规范**：桌面与移动端 UI 统一锚定 **macOS 26 (Tahoe) / iOS 26 Liquid Glass** 设计规范——功能层（悬浮面板、侧边栏、工具栏、胶囊按钮、状态气泡）使用 Liquid Glass，内容层（任务卡片、列表行、时间轴块）保持标准半透明材质，同时向下兼容 macOS 14+ 与无障碍（减少透明度/动态效果）模式。
 5. **AI 隐私与接入三层策略**：坚持「BYOK（用户自带 Gemini / OpenAI 兼容 API Key）+ 本地 Ollama / Apple 端侧模型 + 纯离线规则兜底」架构，不强依赖自建云端服务器。
+6. **Intel Mac 兼容与系统降级原则**：V1.x 目前默认产出 Apple Silicon (`arm64`) 构建；规划中的 Intel Mac（`x86_64` / Universal `arm64 + x86_64`）兼容版会持续守住 `minos 14.0` 最低部署目标，确保老款 Intel Mac（常见停留在 macOS 14 Sonoma / 15 Sequoia）上 `#available(macOS 26.0, *)` 降级界面可用且端侧 AI 自动回退至 BYOK / Ollama / 离线规则。
 
 ---
 
@@ -37,19 +38,20 @@
 
 ## Current Shipped Baseline（V1.x 已交付基线）
 
-截至 **v1.3.1（GitHub 已发布）+ 本地 v1.3.2 候选（UI 与时间轴修复已完成本地测试与构建）**，系统已具备以下完整能力：
+截至 **v1.3.2（单 Release 双包分发：对外通用版 `public` + 校内专供版 `campus`）**，系统已具备以下完整能力：
 
 1. **主窗口 + 菜单栏双驾驶舱（macOS 26 Tahoe Liquid Glass）**
-   - 原生 `NavigationSplitView` 悬浮侧边栏、统一融合工具栏（`.windowToolbarStyle(.unified)`）、`FluxGlassGroup` / `fluxGlassSurface` / `fluxGlassButton`（兼容 macOS 14+ 降级及 `accessibilityReduceTransparency`）。
+   - 原生 `NavigationSplitView` 悬浮侧边栏（修复带 `.badge` 的「ManageBac DDL / 课表与时段」行 `.tag(tab)` 外层绑定）、统一融合工具栏（`.windowToolbarStyle(.unified)`）、`FluxGlassGroup` / `fluxGlassSurface` / `fluxGlassButton`（兼容 macOS 14+ 降级及 `accessibilityReduceTransparency`）。
    - 矢量绘制透明模板菜单栏图标（`18×18`）+ 实时倒计时 + 控制中心风格防拖延弹窗（聚焦当前任务微步骤勾选、`+15m`、拖延重排、今日时间轴）。
    - 主窗口「今日时间轴 + 多日排期总览（14 天）」：内置 `TimelineLayoutEngine` 自动并列拆分重叠卡片、`晚自习/自习课` 转为底层背景带与顶部胶囊提示，彻底消除卡片遮挡。
 2. **ManageBac DDL 拉取与跨天分散规划 (`AcademicPlanner`)**
    - 支持 iCal（`.ics` / `webcal://`）后台定时同步、内置 `WKWebView` 登录抓取（文本 + 视口截图多模态 AI 理解）、粘贴网页/截图提取与本地 `.ics` 导入。
    - 本地规则 + AI 联合过滤 `Class Performance` / `Participation` / `Attendance` / `平时表现` 等非任务评分（`AcademicWorkType.nonTaskScore`，支持折叠查看并恢复）。
    - **Exam / Quiz**：在考前多天安排间隔复习阶段块；**Project / Essay / Presentation / Lab Report / IA / EE**：估算较长总工时并强制拆分为 3～5 个阶段，约束 `mustSpreadAcrossDistinctDays` 绝不挤在同一天。
-3. **教务系统课表与作业可用时段 (`TimetableView` + `SchedulingEngine`)**
+3. **教务系统课表、作业可用时段与系统日历联动 (`TimetableView` + `SchedulingEngine` + `EventKitCalendarService`)**
    - 支持内置教务网页 AI 抓取、粘贴/截图识别周课表，自动将 `晚自习 / 自习课 / Study Hall` 标为可写作业时段。
-   - `SchedulingEngine` 精确求「自定义作业时段 ∪ 晚自习/自习课」与「正式上课时间（含课间缓冲）+ EventKit 系统日历忙碌块」的差集并完成智能排期。
+   - `SchedulingEngine` 精确求「自定义作业时段 ∪ 晚自习/自习课」与「正式上课时间（含课间缓冲）+ EventKit 日历忙碌块」的差集并完成智能排期。
+   - 首次启动 `.app` 时默认请求系统日历读写权限（`hasRequestedCalendarPermissionOnLaunch`）；提供 **「课表写入系统日历」独立开关**（`syncTimetableToCalendar`，默认关闭，支持 `[课表]` / `[自习]` 标记并自动避让自管事件），并在今日排期/课表/设置提供 **「一键清空 FluxPace 写入的日历日程」**。
 4. **零摩擦全局捕获 (`⌥Space` / `⌘N`) & Markdown 归档**
    - 悬浮 HUD 支持文本、一键粘贴剪贴板图文、图片拖拽、本地 Vision OCR 与多模态 AI 解析；笔记自动归档为带 YAML Frontmatter 的本地 Markdown（可直接指向 Obsidian Vault）。
 5. **AI 引擎多提供方支持 & 自适应耗时学习 (`AdaptiveEstimator`)**
@@ -62,10 +64,14 @@
 
 ## Long-Term Roadmap（V2 / V3 远期规划）
 
-以下能力均已在前期需求讨论与系统探索中确立方向，按依赖关系拆分为 10 个独立可演进模块（详见 [spec/capability-map.md](spec/capability-map.md)）：
+以下能力均已在前期需求讨论与系统探索中确立方向，按依赖关系拆分为 11 个独立可演进模块（详见 [spec/capability-map.md](spec/capability-map.md)）：
 
-### Phase 2A — 跨平台底座与移动协同（V2.0）
+### Phase 2A — 跨平台底座、Intel 兼容与移动协同（V2.0）
 - **`core-crossplatform`（Core 跨平台解耦）**：剥离 `FluxPaceCore` 对 `AppKit`（如 `NSImage`）的直接耦合，改用标准 `Data` / `CGImage` 抽象与条件编译，让 `Package.swift` 同时声明 `.macOS(.v14)` 与 `.iOS(.v17)` / `.iOS(.v26)` 平台目标。
+- **`intel-mac-compat`（Intel Mac `x86_64` / Universal Binary 兼容版）**：
+  - 扩展 `build_app.sh` 与 `publish_release.sh` 支持 `--arch arm64 | x86_64 | universal`（基于 `--triple x86_64-apple-macosx14.0` 交叉编译，并可通过 `lipo -create` 合并为 `arm64 + x86_64` Universal Binary，同时覆盖对外通用版与校内专供版）。
+  - 回归验证 `#available(macOS 26.0, *)` 的 Sonoma/Sequoia (`macOS 14/15`) UI 降级分支零缺失符号与零布局错乱，在无 Apple Intelligence 的 Intel 机型上自动回退至 BYOK / Ollama / 本地规则解析。
+  - 引入 `lipo -info`、`vtool -show-build` 与 Rosetta 2 (`arch -x86_64`) / Intel 实机冒烟校验。
 - **`sync-engine`（多端增量同步引擎）**：
   - 短期增强：改进 iCloud Drive 文件协调（`NSFileCoordinator`）与字段级时间戳合并（LWW / 任务状态合并），解决 Mac 双版本及后续移动端并发写入冲突。
   - 中远期升级：可选切换至 **CloudKit 私有库实时增量同步**（支持跨平台 `FocusSession` 实时计时状态同步，不再依赖大 JSON 全量覆盖）。
@@ -108,7 +114,7 @@
 | Native Frameworks | `EventKit`, `Vision`, `WebKit`, `Security`, `Carbon`, `UserNotifications`, `UniformTypeIdentifiers` | CLT 系统框架直接链接 |
 | AI Integration | Gemini `generateContent` / OpenAI Chat Completions & `/models` / Ollama `/api/chat` | 纯 `URLSession` JSON/多模态请求，零第三方 SDK |
 | Persistence | JSON atomic files + macOS Keychain + File-based iCloud Drive sync | 向后兼容旧 `FlowBlock` 目录与 `Codable` 默认值解码 |
-| Packaging & Signing | SwiftPM + `scripts/build_app.sh` + `vtool` (`sdk 26.5`) + `codesign` | 无 `Xcode.app` 纯 CLI 产出双版本 `.app` |
+| Packaging & Signing | SwiftPM + `scripts/build_app.sh` + `vtool` (`sdk 26.5`) + `codesign` | V1.x 纯 CLI 产出双版本 `arm64` `.app`；V2+ 扩展 `x86_64` / `lipo` Universal 构建 |
 | Testing | Swift Testing (`Testing.framework`: `import Testing`, `@Test`, `#expect`) | 严禁 `XCTest`（CLT 未附带 `XCTest`） |
 
 ---
@@ -242,7 +248,7 @@ FluxGlassGroup(spacing: 6) {
 ## Testing Strategy
 
 - **测试框架**：仅使用 Apple `Testing.framework`（`import Testing`, `@Suite`, `@Test`, `#expect`）；**禁止导入 `XCTest`**，因为本机仅安装了 Swift Command Line Tools。
-- **现有基线（6 个 Suite · 28 项测试）**：
+- **现有基线（6 个 Suite · 29 项测试）**：
   - `SchedulingEngineTests`：空闲时段计算、正式课与日历避让、晚自习纳入、进行中任务保护、满负荷顺延次日。
   - `AcademicPlannerAndManageBacTests`：Exam 考前间隔复习、大作业跨天强分散、AI JSON 提取（含 markdown fenced block）与本地回退提取、旧版 JSON 兼容解码。
   - `AdaptiveEstimatorTests`：EWMA 时间权重、Bayesian 收缩防单次离群点抖动、极端值截断、零样本基线。
@@ -279,13 +285,14 @@ FluxGlassGroup(spacing: 6) {
 ## Success Criteria（可测试验收标准）
 
 ### V1.x 基线验收（当前已达标基线，后续版本不得回退）
-- [x] `FluxPaceCoreTests` 全部单元测试通过率 **100%**（当前 28/28），执行耗时 `< 1s`。
+- [x] `FluxPaceCoreTests` 全部单元测试通过率 **100%**（当前 29/29），执行耗时 `< 1s`。
 - [x] 双版本打包（`FluxPace.app` & `FluxPace-Campus.app`）退出码为 0，`plutil -lint` 为 `OK`，`vtool -show-build` 输出 `minos 14.0` 与 `sdk 26.5`，`codesign --verify --deep --strict` 零错误。
 - [x] 菜单栏模板图标（`MenuBarIcon.png`）边角透明像素 `alpha == 0.0`、图形核心区 `alpha == 1.0`，主图标四角完全透明。
 - [x] `TodayTimelineView` 中任何两个同日、同时段或相邻短时卡片 **矩形相交面积为 0**，`晚自习` 不遮挡已排作业块。
 - [x] 所有长周期大作业（Project / Essay / Presentation / Lab Report）在可用日期充足时，各阶段时间块分布于 **互不相同的自然日**。
 
 ### V2 / V3 远期里程碑验收目标（待对应模块 Spec 展开后细化）
+- [ ] **V2.0 Intel Mac 兼容**：`build_app.sh` 可无报错编译 `x86_64` 或 `universal`（`arm64 + x86_64`）双版本 `.app`，`lipo -info` 校验包含 `x86_64`、`codesign --verify --deep --strict` 全通过，且在 `arch -x86_64`（Rosetta 2）与 Intel Mac（macOS 14–15）冒烟启动及核心界面交互零缺失符号崩溃。
 - [ ] **V2.0 跨端与同步**：`FluxPaceCore` 在无 `AppKit` 的 iOS Simulator 目标下编译与全部核心单测 **100% 通过**；Mac 与 iOS 两端修改任务状态在 iCloud 联网条件下同步收敛延迟 `< 10s`（iCloud Drive）或 `< 3s`（CloudKit），且并发编辑同一任务不丢记录、不产生重复日程。
 - [ ] **V2.1 零摩擦语音与剪贴板/文件整理**：语音捕获端到端「停止录音 → AI 解析入库」耗时 `< 4s`（离线本地规则/端侧模型 `< 1.5s`）；剪贴板历史关键词检索响应 `< 100ms`；拖拽截图/PDF 归档重命名 100% 在用户确认后落盘并保留撤销/还原能力。
 - [ ] **V2.2 通用学业与排期 V2**：至少新增 2 种主流 LMS（如 Canvas + Google Classroom / 通用网页/ICS 适配器）端到端解析测试通过；在时间轴直接拖拽卡片调块后，100% 自动同步写入 EventKit 且不触发与相邻任务的自我重叠；单双周课表切换测试 100% 匹配 ISO 周奇偶。
@@ -297,6 +304,7 @@ FluxGlassGroup(spacing: 6) {
 
 以下特性已明确记录于本 PRD 并拆入 [spec/capability-map.md](spec/capability-map.md)，在当前 V1.3.x 稳定阶段明确**不进入当前变更范围**：
 
+- **Intel Mac 兼容版 (`x86_64` / Universal Binary，`intel-mac-compat`)**：当前 V1.3.x 仅面向 Apple Silicon 打包 `arm64` 单架构；`x86_64` 交叉编译、`lipo` 通用二进制打包以及 macOS 14/15 界面降级回归验证纳入 V2.0，不在本次 V1.3.x 基线改动范围内。
 - **iOS / iPadOS 原生端与 Live Activities（`ios-companion`）**：当前 CLI 开发环境未安装完整 `Xcode.app`，且 `FluxPaceCore` 尚未解耦 `AppKit`、`PersistenceStore` 与 `Keychain` 的多端共享边界，暂缓至 V2.0。
 - **CloudKit 私有库实时同步（`sync-engine` 高级阶段）**：需要正式 Apple Developer 账号与受签名的 CloudKit Container Entitlement，当前由零配置 `iCloud Drive` 目录同步 + `ScheduleOverview.md` 承担过渡方案，暂缓至 V2.0。
 - **语音按住速记与实时转写（`voice-capture`）**：当前文字 + 剪贴板图文 + 截图 OCR 已覆盖主要桌面高频场景，语音录音权限与端侧 ASR 管道推迟至 V2.1。
@@ -318,4 +326,4 @@ FluxGlassGroup(spacing: 6) {
    - 选项 C：`voice-capture` / `clipboard-file-hub`（强化日常全局快捷键语音速记、剪贴板历史与文件/截图自动整理）
 2. **Xcode 与开发者账号条件**：后续开发 `ios-companion` 或升级 CloudKit / 签名公证（`distribution-pipeline`）时，你的 Mac 上是否会安装完整 `Xcode.app` 及付费 Apple Developer 账号？（如果暂无付费账号，iOS 端同步将继续沿用 `iCloud Drive` 文件协同与本地签名测试）。
 3. **对外版优先兼容的平台**：除 ManageBac 外，向外投放的通用版在 `lms-connectors` 中是否需要优先适配 **Canvas** 或 **Google Classroom**，还是先以 **通用高校教务网页 + 标准 iCal** 为主？
-4. **当前工作区收尾动作**：刚完成的 macOS 26 Liquid Glass UI 改版与时间轴修复是否一并作为 **v1.3.2** 写入 `CHANGELOG.md` 并推送到 GitHub（`XuneedCa/FluxPace`）作为 V1 稳定基线？
+4. **Intel Mac 分发形态偏好**：在 `intel-mac-compat` 阶段，你倾向为公开发行版和校内版各打一个开箱即用的 **Universal Binary 通用包（`arm64 + x86_64` 单 zip）**，还是继续拆成 `-arm64.zip` 与 `-x86_64.zip` 两个独立下载包（体积更小）？

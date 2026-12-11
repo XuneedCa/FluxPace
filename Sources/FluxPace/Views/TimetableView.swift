@@ -15,6 +15,7 @@ struct TimetableView: View {
     @State private var showPasteSheet = false
     @State private var editingCourse: CourseSlot?
     @State private var showAddCourse = false
+    @State private var showClearCalendarAlert = false
 
     var body: some View {
         Group {
@@ -64,6 +65,16 @@ struct TimetableView: View {
                     } label: {
                         Label("加载示例课表（含晚自习）", systemImage: "wand.and.stars")
                     }
+
+                    if appState.calendarAuthState.canReadAndWrite {
+                        Divider()
+
+                        Button(role: .destructive) {
+                            showClearCalendarAlert = true
+                        } label: {
+                            Label("清空 FluxPace 日历写入...", systemImage: "calendar.badge.minus")
+                        }
+                    }
                 } label: {
                     Label("更多课程操作", systemImage: "ellipsis.circle")
                 }
@@ -84,6 +95,14 @@ struct TimetableView: View {
             CourseEditorSheet(course: course) { updated in
                 appState.upsertCourseSlot(updated)
             }
+        }
+        .alert("确认清空 FluxPace 写入的系统日历日程？", isPresented: $showClearCalendarAlert) {
+            Button("取消", role: .cancel) {}
+            Button("确认清空", role: .destructive) {
+                appState.clearAllCalendarWrites()
+            }
+        } message: {
+            Text("将仅删除由 FluxPace 写入系统日历的任务块与课表事件，其他个人日程不受影响。")
         }
     }
 
@@ -119,14 +138,21 @@ struct TimetableView: View {
                 let studyCount = appState.timetable.filter(\.isStudyPeriod).count
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
+                        HStack(spacing: 12) {
                             Text("已导入 \(regularCount) 节正式课 · \(studyCount) 节自习/晚自习（自动纳入可写作业时段）")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Text("排期自动避开正式上课时间")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                            Toggle(
+                                "课表写入系统日历",
+                                isOn: Binding(
+                                    get: { appState.preferences.syncTimetableToCalendar },
+                                    set: { appState.setSyncTimetableToCalendar($0) }
+                                )
+                            )
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .font(.caption)
                         }
 
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 7), spacing: 10) {

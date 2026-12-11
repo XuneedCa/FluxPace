@@ -35,10 +35,8 @@ struct DashboardView: View {
             List(selection: $selectedTab) {
                 Section("排期与学业") {
                     sidebarRow(for: .today)
-                    sidebarRow(for: .managebac)
-                        .badge(appState.upcomingManageBacItems.count)
-                    sidebarRow(for: .timetable)
-                        .badge(appState.timetable.count)
+                    sidebarRow(for: .managebac, badge: appState.upcomingManageBacItems.count)
+                    sidebarRow(for: .timetable, badge: appState.timetable.count)
                 }
 
                 Section("任务与洞察") {
@@ -100,8 +98,9 @@ struct DashboardView: View {
         .frame(minWidth: 960, minHeight: 620)
     }
 
-    private func sidebarRow(for tab: DashboardTab) -> some View {
+    private func sidebarRow(for tab: DashboardTab, badge: Int = 0) -> some View {
         Label(tab.rawValue, systemImage: tab.symbolName)
+            .badge(badge)
             .tag(tab)
     }
 

@@ -13,6 +13,7 @@ struct TodayTimelineView: View {
     @State private var quickTitle: String = ""
     @State private var quickMinutes: Int = 30
     @State private var quickCategory: TaskCategory = .coding
+    @State private var showClearCalendarAlert: Bool = false
 
     private let hourHeight: CGFloat = 84
 
@@ -56,8 +57,23 @@ struct TodayTimelineView: View {
                     } label: {
                         Label("授权系统日历", systemImage: "calendar.badge.plus")
                     }
+                } else {
+                    Button(role: .destructive) {
+                        showClearCalendarAlert = true
+                    } label: {
+                        Label("清空日历写入", systemImage: "calendar.badge.minus")
+                    }
+                    .help("一键清空 FluxPace 写入系统日历的全部日程")
                 }
             }
+        }
+        .alert("确认清空 FluxPace 写入的系统日历日程？", isPresented: $showClearCalendarAlert) {
+            Button("取消", role: .cancel) {}
+            Button("确认清空", role: .destructive) {
+                appState.clearAllCalendarWrites()
+            }
+        } message: {
+            Text("将仅删除由 FluxPace 写入系统日历的任务块和课表事件，你在其他日历中的个人日程不会受影响。")
         }
     }
 

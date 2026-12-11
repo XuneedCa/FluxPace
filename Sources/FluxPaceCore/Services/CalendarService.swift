@@ -30,6 +30,8 @@ public protocol CalendarServiceProtocol: AnyObject {
     func listCalendars() -> [CalendarSummary]
     func fetchBusyBlocks(from start: Date, to end: Date, ignoredCalendarIDs: Set<String>) -> [CalendarBusyBlock]
     func syncScheduledTasks(_ tasks: [FlowTask], calendarName: String) throws -> [UUID: String]
+    func syncTimetable(_ courses: [CourseSlot], horizonDays: Int, calendarName: String) throws -> Int
+    func clearAllFluxPaceEvents(calendarName: String) throws -> Int
     func removeEvent(identifier: String)
 }
 
@@ -51,6 +53,7 @@ public enum CalendarServiceError: LocalizedError, Sendable {
 public final class EventKitCalendarService: CalendarServiceProtocol {
     private let store = EKEventStore()
     private static let managedTagPrefix = "[FluxPace:"
+    private static let timetableTagPrefix = "[FluxPaceCourse:"
     private static let legacyTagPrefix = "[FlowBlock:"
 
     public init() {}
@@ -104,7 +107,9 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
 
         return events.map { event in
             let notes = event.notes ?? ""
-            let isManaged = notes.contains(Self.managedTagPrefix) || notes.contains(Self.legacyTagPrefix)
+            let isManaged = notes.contains(Self.managedTagPrefix)
+                || notes.contains(Self.timetableTagPrefix)
+                || notes.contains(Self.legacyTagPrefix)
             return CalendarBusyBlock(
                 id: event.eventIdentifier ?? UUID().uuidString,
                 title: event.title ?? "日程",
@@ -182,6 +187,115 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
         return updatedMap
     }
 
+    public func syncTimetable(_ courses: [CourseSlot], horizonDays: Int, calendarName: String) throws -> Int {
+        guard authorizationState.canReadAndWrite else {
+            throw CalendarServiceError.permissionDenied
+        }
+
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        let spanDays = max(14, horizonDays)
+        let cleanupStart = cal.date(byAdding: .day, value: -2, to: todayStart) ?? todayStart
+        let cleanupEnd = cal.date(byAdding: .day, value: spanDays + 2, to: todayStart) ?? todayStart
+
+        // Clear previously synced timetable blocks across writable calendars (even if calendar name changed).
+        let writableCalendars = store.calendars(for: .event).filter(\.allowsContentModifications)
+        var removedAny = false
+        if !writableCalendars.isEmpty {
+            let cleanupPredicate = store.predicateForEvents(withStart: cleanupStart, end: cleanupEnd, calendars: writableCalendars)
+            for event in store.events(matching: cleanupPredicate) {
+                if (event.notes ?? "").contains(Self.timetableTagPrefix) {
+                    if (try? store.remove(event, span: .thisEvent, commit: false)) != nil {
+                        removedAny = true
+                    }
+                }
+            }
+        }
+
+        guard !courses.isEmpty else {
+            if removedAny {
+                try store.commit()
+            }
+            return 0
+        }
+
+        let targetCalendar = try ensureFluxPaceCalendar(named: calendarName)
+        var createdCount = 0
+
+        for dayOffset in 0..<spanDays {
+            guard let dayDate = cal.date(byAdding: .day, value: dayOffset, to: todayStart) else { continue }
+            let isoWeekday = CourseSlot.isoWeekday(for: dayDate, calendar: cal)
+            let weekOfYear = cal.component(.weekOfYear, from: dayDate)
+
+            let dayCourses = courses.filter { course in
+                guard course.weekday == isoWeekday else { return false }
+                switch course.weekParity {
+                case .all: return true
+                case .odd: return weekOfYear % 2 == 1
+                case .even: return weekOfYear % 2 == 0
+                }
+            }
+
+            for course in dayCourses {
+                guard let start = cal.date(bySettingHour: course.startHour, minute: course.startMinute, second: 0, of: dayDate),
+                      let end = cal.date(bySettingHour: course.endHour, minute: course.endMinute, second: 0, of: dayDate),
+                      end > start else {
+                    continue
+                }
+
+                let event = EKEvent(eventStore: store)
+                event.calendar = targetCalendar
+                event.title = course.isStudyPeriod ? "[自习] \(course.name)" : "[课表] \(course.name)"
+                event.startDate = start
+                event.endDate = end
+                event.location = course.location.isEmpty ? nil : course.location
+                event.notes = buildTimetableEventNotes(for: course)
+
+                try store.save(event, span: .thisEvent, commit: false)
+                createdCount += 1
+            }
+        }
+
+        if removedAny || createdCount > 0 {
+            try store.commit()
+        }
+        return createdCount
+    }
+
+    public func clearAllFluxPaceEvents(calendarName: String) throws -> Int {
+        guard authorizationState.canReadAndWrite else {
+            throw CalendarServiceError.permissionDenied
+        }
+
+        let cal = Calendar.current
+        let now = Date()
+        let windowStart = cal.date(byAdding: .day, value: -365, to: now) ?? now
+        let windowEnd = cal.date(byAdding: .day, value: 365, to: now) ?? now
+
+        let writableCalendars = store.calendars(for: .event).filter(\.allowsContentModifications)
+        guard !writableCalendars.isEmpty else { return 0 }
+
+        let predicate = store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: writableCalendars)
+        var removedCount = 0
+
+        for event in store.events(matching: predicate) {
+            let notes = event.notes ?? ""
+            let isManaged = notes.contains(Self.managedTagPrefix)
+                || notes.contains(Self.timetableTagPrefix)
+                || notes.contains(Self.legacyTagPrefix)
+            if isManaged {
+                if (try? store.remove(event, span: .thisEvent, commit: false)) != nil {
+                    removedCount += 1
+                }
+            }
+        }
+
+        if removedCount > 0 {
+            try store.commit()
+        }
+        return removedCount
+    }
+
     public func removeEvent(identifier: String) {
         guard authorizationState.canReadAndWrite else { return }
         guard let event = store.event(withIdentifier: identifier) else { return }
@@ -211,6 +325,19 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
         newCal.source = chosenSource
         try store.saveCalendar(newCal, commit: true)
         return newCal
+    }
+
+    private func buildTimetableEventNotes(for course: CourseSlot) -> String {
+        var lines: [String] = []
+        lines.append("\(Self.timetableTagPrefix)\(course.id.uuidString)]")
+        lines.append(course.isStudyPeriod ? "自习/晚自习时段（FluxPace 可排作业）" : "学校周课表课程")
+        if !course.teacher.isEmpty {
+            lines.append("教师: \(course.teacher)")
+        }
+        if !course.location.isEmpty {
+            lines.append("地点: \(course.location)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func buildEventNotes(for task: FlowTask) -> String {

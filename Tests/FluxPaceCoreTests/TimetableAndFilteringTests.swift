@@ -183,4 +183,27 @@ struct TimetableAndFilteringTests {
         #expect(loaded.timetable.first?.name == "晚自习")
         #expect(loaded.timetable.first?.isStudyPeriod == true)
     }
+
+    @Test("AppPreferences defaults and round-trips timetable calendar sync and launch permission flags")
+    func preferencesCalendarSyncAndLaunchPermissionFlags() throws {
+        let legacyJSON = """
+        {
+          "workStartHour": 8,
+          "workEndHour": 22
+        }
+        """
+        let decoder = JSONDecoder()
+        let legacyPrefs = try decoder.decode(AppPreferences.self, from: Data(legacyJSON.utf8))
+        #expect(legacyPrefs.syncTimetableToCalendar == false)
+        #expect(legacyPrefs.hasRequestedCalendarPermissionOnLaunch == false)
+
+        let updated = AppPreferences(
+            syncTimetableToCalendar: true,
+            hasRequestedCalendarPermissionOnLaunch: true
+        )
+        let data = try JSONEncoder().encode(updated)
+        let decoded = try decoder.decode(AppPreferences.self, from: data)
+        #expect(decoded.syncTimetableToCalendar == true)
+        #expect(decoded.hasRequestedCalendarPermissionOnLaunch == true)
+    }
 }

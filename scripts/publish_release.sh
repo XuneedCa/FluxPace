@@ -66,20 +66,18 @@ cp -f "$CAMPUS_ZIP" "$ROOT_DIR/build/"
 echo "==> 5/5 Committing, tagging, and pushing to GitHub (XuneedCa/FluxPace)..."
 if [[ -n "$(git status --porcelain)" ]]; then
   git add -A
-  git commit -m "release: v${VER} macOS 26 Liquid Glass UI, non-overlapping timeline & PRD"
+  git commit -m "release: v${VER} Liquid Glass UI, calendar controls, timeline & PRD"
 fi
 
-PUBLIC_TAG="v${VER}-public"
-CAMPUS_TAG="v${VER}-campus"
-git tag -f -a "$PUBLIC_TAG" -m "FluxPace $PUBLIC_TAG"
-git tag -f -a "$CAMPUS_TAG" -m "FluxPace $CAMPUS_TAG"
+RELEASE_TAG="v${VER}"
+git tag -f -a "$RELEASE_TAG" -m "FluxPace $RELEASE_TAG"
 
 AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
 git -c "http.extraHeader=Authorization: Basic ${AUTH_B64}" push origin main
-git -c "http.extraHeader=Authorization: Basic ${AUTH_B64}" push --force origin "refs/tags/${PUBLIC_TAG}" "refs/tags/${CAMPUS_TAG}"
+git -c "http.extraHeader=Authorization: Basic ${AUTH_B64}" push --force origin "refs/tags/${RELEASE_TAG}"
 
-echo "==> Publishing GitHub Releases..."
-export GH_TOKEN VER PUBLIC_ZIP CAMPUS_ZIP
+echo "==> Publishing GitHub Release ($RELEASE_TAG)..."
+export GH_TOKEN VER RELEASE_TAG PUBLIC_ZIP CAMPUS_ZIP
 python3 - <<'PY'
 import json
 import os
@@ -90,6 +88,7 @@ import urllib.request
 
 token = os.environ["GH_TOKEN"]
 ver = os.environ["VER"]
+tag = os.environ["RELEASE_TAG"]
 repo = "XuneedCa/FluxPace"
 
 with open("CHANGELOG.md", "r", encoding="utf-8") as f:
@@ -99,10 +98,8 @@ pattern = rf"## \[v{re.escape(ver)}[^\]]*\][^\n]*\n(.*?)(?=\n## \[|\Z)"
 m = re.search(pattern, changelog, flags=re.S)
 notes = m.group(1).strip() if m else f"FluxPace v{ver} release."
 
-specs = [
-    (f"v{ver}-public", f"FluxPace v{ver}-public (对外通用版)", os.environ["PUBLIC_ZIP"]),
-    (f"v{ver}-campus", f"FluxPace v{ver}-campus (校内专供版)", os.environ["CAMPUS_ZIP"]),
-]
+title = f"FluxPace v{ver}"
+zip_paths = [os.environ["PUBLIC_ZIP"], os.environ["CAMPUS_ZIP"]]
 
 headers = {
     "Authorization": f"Bearer {token}",
@@ -124,31 +121,31 @@ def request_json(url, method="GET", data=None, content_type="application/json"):
         raw = resp.read()
         return json.loads(raw.decode("utf-8")) if raw else {}
 
-for tag, title, zip_path in specs:
-    release_url = f"https://api.github.com/repos/{repo}/releases/tags/{urllib.parse.quote(tag)}"
-    try:
-        rel = request_json(release_url)
-        rel = request_json(
-            f"https://api.github.com/repos/{repo}/releases/{rel['id']}",
-            method="PATCH",
-            data={"name": title, "body": notes, "draft": False, "prerelease": False},
-        )
-    except urllib.error.HTTPError as e:
-        if e.code != 404:
-            raise
-        rel = request_json(
-            f"https://api.github.com/repos/{repo}/releases",
-            method="POST",
-            data={
-                "tag_name": tag,
-                "target_commitish": "main",
-                "name": title,
-                "body": notes,
-                "draft": False,
-                "prerelease": False,
-            },
-        )
+release_url = f"https://api.github.com/repos/{repo}/releases/tags/{urllib.parse.quote(tag)}"
+try:
+    rel = request_json(release_url)
+    rel = request_json(
+        f"https://api.github.com/repos/{repo}/releases/{rel['id']}",
+        method="PATCH",
+        data={"name": title, "body": notes, "draft": False, "prerelease": False},
+    )
+except urllib.error.HTTPError as e:
+    if e.code != 404:
+        raise
+    rel = request_json(
+        f"https://api.github.com/repos/{repo}/releases",
+        method="POST",
+        data={
+            "tag_name": tag,
+            "target_commitish": "main",
+            "name": title,
+            "body": notes,
+            "draft": False,
+            "prerelease": False,
+        },
+    )
 
+for zip_path in zip_paths:
     asset_name = os.path.basename(zip_path)
     for existing in rel.get("assets", []):
         if existing.get("name") == asset_name:
@@ -164,4 +161,4 @@ for tag, title, zip_path in specs:
     print(f"Uploaded {asset_name} -> {asset.get('browser_download_url')}")
 PY
 
-echo "==> Done! Published v${VER}-public and v${VER}-campus."
+echo "==> Done! Published $RELEASE_TAG with public & campus zip assets."
