@@ -64,8 +64,16 @@ public final class PersistenceStore: @unchecked Sendable {
     ]
 
     public static var iCloudDriveRootURL: URL {
-        URL(fileURLWithPath: NSHomeDirectory())
+        #if os(macOS)
+        return URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+        #else
+        if let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
+            return container.appendingPathComponent("Documents", isDirectory: true)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        #endif
     }
 
     public static var iCloudFluxPaceDirectory: URL {
@@ -77,8 +85,13 @@ public final class PersistenceStore: @unchecked Sendable {
     }
 
     public static var isICloudDriveAvailable: Bool {
+        #if os(macOS)
         var isDir: ObjCBool = false
         return FileManager.default.fileExists(atPath: iCloudDriveRootURL.path, isDirectory: &isDir) && isDir.boolValue
+        #else
+        return FileManager.default.ubiquityIdentityToken != nil
+            && FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
+        #endif
     }
 
     public init(baseDirectory: URL? = nil) {
@@ -165,13 +178,13 @@ public final class PersistenceStore: @unchecked Sendable {
         try fileManager.createDirectory(at: newDir, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: newDir.appendingPathComponent("attachments", isDirectory: true), withIntermediateDirectories: true)
 
-        // Sync files between oldDir and newDir keeping whichever side has a newer modification date.
+        // Merge oldDir and newDir via SyncMerger (LWW + union) so toggling iCloud never overwrites newer data.
         if oldDir.standardizedFileURL != newDir.standardizedFileURL {
-            for filename in Self.syncFilenames {
-                let src = oldDir.appendingPathComponent(filename)
-                let dst = newDir.appendingPathComponent(filename)
-                syncFile(from: src, to: dst)
-            }
+            let oldWorkspace = loadWorkspace(from: oldDir)
+            let newWorkspace = loadWorkspace(from: newDir)
+            let merged = SyncMerger.mergeWorkspace(local: oldWorkspace, remote: newWorkspace)
+            saveWorkspace(merged, to: newDir)
+
             let oldAtt = oldDir.appendingPathComponent("attachments", isDirectory: true)
             let newAtt = newDir.appendingPathComponent("attachments", isDirectory: true)
             if let files = try? fileManager.contentsOfDirectory(at: oldAtt, includingPropertiesForKeys: nil) {
@@ -196,12 +209,21 @@ public final class PersistenceStore: @unchecked Sendable {
 
     public func loadWorkspace() -> PersistedWorkspace {
         try? ensureDirectories()
-        let tasks: [FlowTask] = load(filename: "tasks.json") ?? []
-        let notes: [MemoNote] = load(filename: "notes.json") ?? []
-        let completions: [CompletionRecord] = load(filename: "completions.json") ?? []
-        let preferences: AppPreferences = load(filename: "preferences.json") ?? AppPreferences()
-        let manageBacItems: [ManageBacItem] = load(filename: "managebac_items.json") ?? []
-        let timetable: [CourseSlot] = load(filename: "timetable.json") ?? []
+        return loadWorkspace(from: activeDirectory)
+    }
+
+    public func loadMergedWorkspace(with current: PersistedWorkspace) -> PersistedWorkspace {
+        let disk = loadWorkspace()
+        return SyncMerger.mergeWorkspace(local: current, remote: disk)
+    }
+
+    private func loadWorkspace(from directory: URL) -> PersistedWorkspace {
+        let tasks: [FlowTask] = load(filename: "tasks.json", in: directory) ?? []
+        let notes: [MemoNote] = load(filename: "notes.json", in: directory) ?? []
+        let completions: [CompletionRecord] = load(filename: "completions.json", in: directory) ?? []
+        let preferences: AppPreferences = load(filename: "preferences.json", in: directory) ?? AppPreferences()
+        let manageBacItems: [ManageBacItem] = load(filename: "managebac_items.json", in: directory) ?? []
+        let timetable: [CourseSlot] = load(filename: "timetable.json", in: directory) ?? []
         return PersistedWorkspace(
             tasks: tasks,
             notes: notes,
@@ -210,6 +232,15 @@ public final class PersistenceStore: @unchecked Sendable {
             manageBacItems: manageBacItems,
             timetable: timetable
         )
+    }
+
+    private func saveWorkspace(_ workspace: PersistedWorkspace, to directory: URL) {
+        save(workspace.tasks, filename: "tasks.json", in: directory)
+        save(workspace.notes, filename: "notes.json", in: directory)
+        save(workspace.completions, filename: "completions.json", in: directory)
+        save(workspace.preferences, filename: "preferences.json", in: directory)
+        save(workspace.manageBacItems, filename: "managebac_items.json", in: directory)
+        save(workspace.timetable, filename: "timetable.json", in: directory)
     }
 
     public func saveTasks(_ tasks: [FlowTask]) {
@@ -325,16 +356,50 @@ public final class PersistenceStore: @unchecked Sendable {
         }
     }
 
-    private func load<T: Decodable>(filename: String) -> T? {
-        let url = activeDirectory.appendingPathComponent(filename)
-        guard let data = try? Data(contentsOf: url) else { return nil }
+    private func load<T: Decodable>(filename: String, in directory: URL? = nil) -> T? {
+        let dir = directory ?? activeDirectory
+        let url = dir.appendingPathComponent(filename)
+        guard let data = coordinatedReadData(at: url) else { return nil }
         return try? decoder.decode(T.self, from: data)
     }
 
-    private func save<T: Encodable>(_ value: T, filename: String) {
-        try? ensureDirectories()
-        let url = activeDirectory.appendingPathComponent(filename)
+    private func save<T: Encodable>(_ value: T, filename: String, in directory: URL? = nil) {
+        let dir = directory ?? activeDirectory
+        if directory == nil {
+            try? ensureDirectories()
+        } else {
+            try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let url = dir.appendingPathComponent(filename)
         guard let data = try? encoder.encode(value) else { return }
-        try? data.write(to: url, options: .atomic)
+        coordinatedWriteData(data, to: url)
+    }
+
+    private func coordinatedReadData(at url: URL) -> Data? {
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        var readData: Data?
+        var coordinatorError: NSError?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinatorError) { coordinatedURL in
+            readData = try? Data(contentsOf: coordinatedURL)
+        }
+        if let readData {
+            return readData
+        }
+        return try? Data(contentsOf: url)
+    }
+
+    private func coordinatedWriteData(_ data: Data, to url: URL) {
+        var coordinatorError: NSError?
+        var wrote = false
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinatorError) { coordinatedURL in
+            if (try? data.write(to: coordinatedURL, options: .atomic)) != nil {
+                wrote = true
+            }
+        }
+        if !wrote {
+            try? data.write(to: url, options: .atomic)
+        }
     }
 }

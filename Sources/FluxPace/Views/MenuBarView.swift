@@ -11,10 +11,15 @@ struct MenuBarView: View {
         VStack(spacing: 12) {
             headerBar
             focusCockpitCard
+            if let prompt = appState.pendingEarlyFinishPrompt {
+                earlyFinishBanner(prompt)
+            }
             if let banner = appState.statusBanner {
                 bannerPill(banner)
             }
-            todayTimelineSection
+            if !buildTodayItems().isEmpty {
+                todayTimelineSection
+            }
             footerBar
                 .padding(.top, 2)
         }
@@ -46,26 +51,6 @@ struct MenuBarView: View {
                     .controlSize(.small)
                     .accessibilityLabel("快速捕获")
                     .help("快速捕获 (\(appState.preferences.hotKeyPreset.displayName))")
-
-                    Button {
-                        appState.rescheduleAll(fromNow: true, showFeedback: true)
-                    } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                    }
-                    .fluxGlassButton(prominent: false)
-                    .controlSize(.small)
-                    .accessibilityLabel("重排今日剩余任务")
-                    .help("重排今日剩余任务")
-
-                    Button {
-                        openDashboard()
-                    } label: {
-                        Image(systemName: "macwindow")
-                    }
-                    .fluxGlassButton(prominent: false)
-                    .controlSize(.small)
-                    .accessibilityLabel("打开主看板")
-                    .help("打开主看板")
 
                     Button {
                         openSettingsWindow()
@@ -201,11 +186,11 @@ struct MenuBarView: View {
                         Button {
                             appState.snoozeAndReschedule(taskID: candidate.id)
                         } label: {
-                            Label("拖延重排", systemImage: "clock.arrow.2.circlepath")
+                            Label("稍后再做", systemImage: "clock.arrow.2.circlepath")
                         }
                         .fluxGlassButton(prominent: false)
                         .controlSize(.small)
-                        .help("不想现在做？自动顺延重排到后续空闲时段")
+                        .help("推迟到后续空闲时段")
                     }
                 }
             }
@@ -216,22 +201,22 @@ struct MenuBarView: View {
                 Image(systemName: "sparkles.rectangle.stack")
                     .font(.title2)
                     .foregroundStyle(.secondary)
-                Text("今日暂无排期任务")
+                Text("今天没有待办任务")
                     .font(.subheadline.weight(.medium))
-                Text("按 \(appState.preferences.hotKeyPreset.displayName) 随时速记或贴入截图，AI 自动拆解并排期。")
+                Text("按 \(appState.preferences.hotKeyPreset.displayName) 快速捕获，自动排进空闲时段")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 FluxGlassGroup(spacing: 8) {
                     HStack(spacing: 8) {
-                        Button("捕获新任务") {
+                        Button("快速捕获") {
                             onOpenQuickCapture()
                         }
                         .fluxGlassButton(prominent: true)
                         .controlSize(.small)
 
                         if appState.tasks.isEmpty && appState.completions.isEmpty {
-                            Button("加载体验示例") {
+                            Button("加载示例数据") {
                                 appState.loadSampleDemoData()
                             }
                             .fluxGlassButton(prominent: false)
@@ -269,6 +254,37 @@ struct MenuBarView: View {
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
+    private func earlyFinishBanner(_ prompt: EarlyFinishPrompt) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "forward.fill")
+                .foregroundStyle(.green)
+                .font(.caption)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("提前 \(prompt.savedMinutes) 分钟完成")
+                    .font(.caption.weight(.semibold))
+                Text("要前移「\(prompt.nextTaskTitle ?? "后续任务")」吗？")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button("前移任务") {
+                appState.pullForwardAfterEarlyFinish()
+            }
+            .fluxGlassButton(prominent: true)
+            .controlSize(.mini)
+
+            Button("先休息") {
+                appState.dismissEarlyFinishPrompt()
+            }
+            .fluxGlassButton(prominent: false)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .fluxGlassSurface(cornerRadius: 12)
+    }
+
     // MARK: - Today's Timeline
 
     private var todayTimelineSection: some View {
@@ -283,28 +299,20 @@ struct MenuBarView: View {
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 }
-                Text(String(format: "校准系数 %.2f×", appState.calibration.globalMultiplier))
+                Text(String(format: "耗时倍率 %.2f×", appState.calibration.globalMultiplier))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
             let items = buildTodayItems()
-            if items.isEmpty {
-                Text("今日日程清爽，可随时添加任务块。")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 12)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(items) { item in
-                            timelineRow(item)
-                        }
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(items) { item in
+                        timelineRow(item)
                     }
                 }
-                .frame(height: min(196, max(46, CGFloat(items.count) * 44)))
             }
+            .frame(height: min(196, max(46, CGFloat(items.count) * 44)))
         }
     }
 
@@ -397,7 +405,7 @@ struct MenuBarView: View {
 
             Spacer()
 
-            Button("重排今日") {
+            Button("重排") {
                 appState.rescheduleAll(fromNow: true, showFeedback: true)
             }
             .font(.caption)

@@ -46,8 +46,8 @@ public final class NotificationService {
             let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: start)
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             let content = UNMutableNotificationContent()
-            content.title = "开始专注：\(task.title)"
-            content.body = "已预留 \(task.calibratedMinutes) 分钟 · 点击菜单栏即可开始计时"
+            content.title = "该开始了：\(task.title)"
+            content.body = "已预留 \(task.calibratedMinutes) 分钟"
             content.sound = .default
 
             let request = UNNotificationRequest(

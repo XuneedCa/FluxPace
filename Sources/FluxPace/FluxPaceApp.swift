@@ -65,12 +65,12 @@ struct FluxPaceApp: App {
                 .keyboardShortcut(",", modifiers: [.command])
             }
             CommandGroup(replacing: .newItem) {
-                Button("快速捕获任务 / 笔记") {
+                Button("快速捕获") {
                     captureController.toggle()
                 }
                 .keyboardShortcut("n", modifiers: [.command])
 
-                Button("重排剩余日程") {
+                Button("重排剩余任务") {
                     appState.rescheduleAll(fromNow: true, showFeedback: true)
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])

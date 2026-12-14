@@ -1,6 +1,8 @@
 .DS_Store
 .build/
+.build-x86_64/
 .build-campus/
+.build-campus-x86_64/
 .swiftpm/
 build/
 *.xcuserstate

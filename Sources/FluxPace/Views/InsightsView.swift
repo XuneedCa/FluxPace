@@ -34,28 +34,28 @@ struct InsightsView: View {
             kpiCard(
                 title: "累计完成任务",
                 value: "\(cal.totalCompletedCount)",
-                subtitle: "持续记录越用越准",
+                subtitle: "",
                 symbol: "checkmark.seal.fill",
                 tint: .green
             )
             kpiCard(
-                title: "全局校准系数",
+                title: "全局耗时倍率",
                 value: String(format: "%.2f×", cal.globalMultiplier),
-                subtitle: cal.globalMultiplier > 1.05 ? "实际常超出预估" : (cal.globalMultiplier < 0.95 ? "推进快于预估" : "估算稳定"),
+                subtitle: cal.globalMultiplier > 1.05 ? "实际常长于预估" : (cal.globalMultiplier < 0.95 ? "推进快于预估" : "实际与预估接近"),
                 symbol: "gauge.with.dots.needle.33percent",
                 tint: .indigo
             )
             kpiCard(
-                title: "平均估算准确度",
+                title: "估算准确度",
                 value: String(format: "%.0f%%", cal.averageAccuracyPercent),
-                subtitle: "基于校准后时长统计",
+                subtitle: "",
                 symbol: "scope",
                 tint: .teal
             )
             kpiCard(
-                title: "黄金专注时段",
+                title: "高效专注时段",
                 value: cal.bestDeepWorkBucket?.shortName ?? "上午",
-                subtitle: cal.procrastinationDangerBucket.map { "易拖延：\($0.shortName)" } ?? "深度工作优先排入",
+                subtitle: cal.procrastinationDangerBucket.map { "易推迟：\($0.shortName)" } ?? "",
                 symbol: "bolt.fill",
                 tint: .orange
             )
@@ -74,10 +74,12 @@ struct InsightsView: View {
             }
             Text(value)
                 .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
-            Text(subtitle)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
         .padding(14)
         .fluxContentCard(cornerRadius: 16)
@@ -88,14 +90,14 @@ struct InsightsView: View {
             Image(systemName: "chart.xyaxis.line")
                 .font(.largeTitle)
                 .foregroundStyle(.secondary)
-            Text("完成第一个时间块后，这里将展示你的个人效率模型")
+            Text("完成第一个任务后生成分析")
                 .font(.headline)
-            Text("FluxPace 会追踪每类任务的预估 vs 实际耗时、以及不同时间段的拖延重排率，自动校准后续排期。")
+            Text("记录你的实际耗时与专注时段，让后续排期更贴合真实节奏。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
-            Button("加载体验示例数据") {
+            Button("加载示例数据") {
                 appState.loadSampleDemoData()
             }
             .fluxGlassButton(prominent: true)
@@ -108,7 +110,7 @@ struct InsightsView: View {
 
     private var insightsBanner: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("个性化防拖延洞察", systemImage: "sparkles")
+            Label("个性化建议", systemImage: "sparkles")
                 .font(.subheadline.weight(.semibold))
             ForEach(appState.calibration.insights, id: \.self) { line in
                 HStack(alignment: .top, spacing: 6) {
@@ -141,7 +143,7 @@ struct InsightsView: View {
         }
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("分类时间校准系数 (1.0× 为基准)")
+            Text("分类耗时倍率（1.0× 为基准）")
                 .font(.subheadline.weight(.semibold))
 
             if items.isEmpty {
@@ -182,7 +184,7 @@ struct InsightsView: View {
         let items = orderedBuckets.compactMap { appState.calibration.bucketEfficiencies[$0] }
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("各时段专注效率分 (越高越适合深度工作)")
+            Text("各时段专注效率分")
                 .font(.subheadline.weight(.semibold))
 
             Chart(items) { eff in
@@ -209,7 +211,7 @@ struct InsightsView: View {
         let recent = Array(appState.completions.sorted { $0.completedAt < $1.completedAt }.suffix(14))
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("近期任务：原始预估 vs 实际耗时 (分钟)")
+            Text("近期任务耗时对比（分钟）")
                 .font(.subheadline.weight(.semibold))
 
             Chart {
@@ -244,7 +246,7 @@ struct InsightsView: View {
     private var recentHistorySection: some View {
         let recent = appState.completions.sorted { $0.completedAt > $1.completedAt }
         return VStack(alignment: .leading, spacing: 8) {
-            Text("完成历史样本（可删除异常忘记关计时的记录）")
+            Text("完成历史记录")
                 .font(.subheadline.weight(.semibold))
 
             ForEach(recent) { rec in
@@ -264,7 +266,7 @@ struct InsightsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Text("预估 \(rec.rawEstimatedMinutes)m → 实际 \(rec.actualMinutes)m")
+                    Text("预估 \(rec.rawEstimatedMinutes)m / 实际 \(rec.actualMinutes)m")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(rec.actualMinutes > rec.rawEstimatedMinutes ? .orange : .green)
 

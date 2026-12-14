@@ -7,7 +7,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
     case managebac = "ManageBac DDL"
     case timetable = "课表与时段"
     case tasks = "任务池"
-    case notes = "碎片笔记"
+    case notes = "笔记"
     case insights = "自适应洞察"
 
     var id: String { rawValue }
@@ -85,14 +85,39 @@ struct DashboardView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if let banner = appState.statusBanner {
-                    Text(banner.message)
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
+                VStack(spacing: 8) {
+                    if let prompt = appState.pendingEarlyFinishPrompt {
+                        HStack(spacing: 10) {
+                            Image(systemName: "forward.fill")
+                                .foregroundStyle(.green)
+                            Text("提前 \(prompt.savedMinutes) 分钟完成，要前移「\(prompt.nextTaskTitle ?? "后续任务")」吗？")
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Button("前移任务") {
+                                appState.pullForwardAfterEarlyFinish()
+                            }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
+                            Button("先休息") {
+                                appState.dismissEarlyFinishPrompt()
+                            }
+                            .fluxGlassButton(prominent: false)
+                            .controlSize(.small)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                         .fluxGlassSurface(cornerRadius: 999)
-                        .padding(.bottom, 18)
+                    }
+
+                    if let banner = appState.statusBanner {
+                        Text(banner.message)
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .fluxGlassSurface(cornerRadius: 999)
+                    }
                 }
+                .padding(.bottom, 18)
             }
         }
         .frame(minWidth: 960, minHeight: 620)

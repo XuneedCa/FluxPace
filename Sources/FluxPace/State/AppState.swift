@@ -21,10 +21,13 @@ public final class AppState {
     public var sessionElapsedSeconds: Int = 0
 
     public var calendarAuthState: CalendarAuthorizationState = .notDetermined
+    public var remindersAuthState: CalendarAuthorizationState = .notDetermined
     public var statusBanner: StatusBanner?
+    public var pendingEarlyFinishPrompt: EarlyFinishPrompt?
     public var isAnalyzingCapture: Bool = false
     public var isSyncingManageBac: Bool = false
     public var isSyncingTimetable: Bool = false
+    public var isSyncingReminders: Bool = false
     public var manageBacSyncError: String?
     public var isICloudSyncEnabled: Bool = false
     public var storageDirectoryPath: String = ""
@@ -34,6 +37,7 @@ public final class AppState {
     public let persistence: PersistenceStore
     public let keychain: KeychainStore
     public let calendarService: any CalendarServiceProtocol
+    public let remindersService: any RemindersServiceProtocol
     public let aiService: AIService
     public let manageBacService: ManageBacService
     public let notifications: NotificationService
@@ -49,6 +53,7 @@ public final class AppState {
         persistence: PersistenceStore = PersistenceStore(),
         keychain: KeychainStore? = nil,
         calendarService: (any CalendarServiceProtocol)? = nil,
+        remindersService: (any RemindersServiceProtocol)? = nil,
         aiService: AIService = AIService(),
         manageBacService: ManageBacService = ManageBacService(),
         notifications: NotificationService = NotificationService(),
@@ -58,6 +63,7 @@ public final class AppState {
         let fallbackKeysURL = persistence.baseDirectory.appendingPathComponent("apikeys.fallback.json")
         self.keychain = keychain ?? KeychainStore(fallbackFileURL: fallbackKeysURL)
         self.calendarService = calendarService ?? EventKitCalendarService()
+        self.remindersService = remindersService ?? EventKitRemindersService()
         self.aiService = aiService
         self.manageBacService = manageBacService
         self.notifications = notifications
@@ -178,6 +184,7 @@ public final class AppState {
         }
 
         refreshCalendarState()
+        remindersAuthState = remindersService.authorizationState
         configureManageBacAutoSync()
     }
 
@@ -192,8 +199,10 @@ public final class AppState {
         let syncConfigChanged = updated.manageBacAutoSyncEnabled != preferences.manageBacAutoSyncEnabled
             || updated.manageBacICSURL != preferences.manageBacICSURL
             || updated.manageBacSyncIntervalMinutes != preferences.manageBacSyncIntervalMinutes
-        preferences = updated
-        persistence.savePreferences(updated)
+        var stamped = updated
+        stamped.updatedAt = Date()
+        preferences = stamped
+        persistence.savePreferences(stamped)
         if hotKeyChanged {
             registerGlobalHotKey()
         }
@@ -343,10 +352,10 @@ public final class AppState {
         let granted = await calendarService.requestAccess()
         refreshCalendarState()
         if granted {
-            showBanner("已授权系统日历，可自动避开会议并同步时间块。", style: .success)
+            showBanner("已开启系统日历，排期会自动避开日程并同步写入", style: .success)
             rescheduleAll(fromNow: true, showFeedback: false)
         } else {
-            showBanner("未获得系统日历权限，当前仅在 App 内维护排期。", style: .warning)
+            showBanner("未开启日历权限，排期暂只保存在本地", style: .warning)
         }
     }
 
@@ -361,9 +370,9 @@ public final class AppState {
         await requestCalendarPermission()
     }
 
-    public func rescheduleAll(fromNow: Bool = true, showFeedback: Bool = true) {
+    public func rescheduleAll(fromNow: Bool = true, anchorOverride: Date? = nil, showFeedback: Bool = true) {
         refreshCalendarState()
-        let anchor = fromNow ? Date() : Calendar.current.startOfDay(for: Date())
+        let anchor = anchorOverride ?? (fromNow ? Date() : Calendar.current.startOfDay(for: Date()))
 
         let plan = SchedulingEngine.schedule(
             tasks: tasks,
@@ -375,6 +384,7 @@ public final class AppState {
         )
 
         let assignMap = Dictionary(uniqueKeysWithValues: plan.assignments.map { ($0.taskID, $0) })
+        let stamp = Date()
 
         for idx in tasks.indices {
             if tasks[idx].status == .completed || tasks[idx].status == .archived || tasks[idx].status == .inProgress {
@@ -386,17 +396,22 @@ public final class AppState {
                 tasks[idx].scheduledEnd = assignment.end
                 tasks[idx].calibratedMinutes = assignment.calibratedMinutes
                 tasks[idx].scheduleReason = assignment.reason
+                tasks[idx].updatedAt = stamp
             } else if tasks[idx].status == .scheduled {
                 tasks[idx].status = .inbox
                 tasks[idx].scheduledStart = nil
                 tasks[idx].scheduledEnd = nil
                 tasks[idx].scheduleReason = nil
+                tasks[idx].updatedAt = stamp
             }
         }
 
         syncTasksToCalendarIfEnabled()
         persistence.saveTasks(tasks)
         persistence.exportReadableScheduleSnapshot(tasks: tasks, timetable: timetable)
+        if preferences.markdownTaskSyncEnabled {
+            _ = try? MarkdownTaskSyncService.exportTasks(tasks, toDirectory: preferences.notesDirectoryPath)
+        }
         notifications.scheduleUpcomingReminders(for: tasks, enabled: preferences.notificationsEnabled)
 
         if showFeedback {
@@ -461,7 +476,7 @@ public final class AppState {
     public func clearAllCalendarWrites() {
         refreshCalendarState()
         guard calendarService.authorizationState.canReadAndWrite else {
-            showBanner("尚未获得系统日历读写权限，无法清理日历写入。", style: .warning)
+            showBanner("还没开启日历权限，请到「系统设置 > 隐私与安全性 > 日历」允许 FluxPace", style: .warning)
             return
         }
 
@@ -473,9 +488,9 @@ public final class AppState {
             persistence.saveTasks(tasks)
             refreshCalendarState()
             if removed > 0 {
-                showBanner("已一键清空 FluxPace 写入系统日历的 \(removed) 条日程。", style: .success)
+                showBanner("已清空 \(removed) 条日历日程", style: .success)
             } else {
-                showBanner("系统日历中暂无 FluxPace 写入的日程。", style: .info)
+                showBanner("系统日历里没有 FluxPace 写入的日程", style: .info)
             }
         } catch {
             showBanner("清空日历写入失败：\(error.localizedDescription)", style: .warning)
@@ -495,6 +510,7 @@ public final class AppState {
         guard let idx = tasks.firstIndex(where: { $0.id == taskID }) else { return }
         let now = Date()
         tasks[idx].status = .inProgress
+        tasks[idx].updatedAt = now
         if tasks[idx].scheduledStart == nil {
             tasks[idx].scheduledStart = now
             tasks[idx].scheduledEnd = now.addingTimeInterval(TimeInterval(tasks[idx].calibratedMinutes * 60))
@@ -510,6 +526,9 @@ public final class AppState {
 
     public func pauseFocus() {
         flushElapsedTime()
+        if let activeTaskID, let idx = tasks.firstIndex(where: { $0.id == activeTaskID }) {
+            tasks[idx].updatedAt = Date()
+        }
         isTimerRunning = false
         stopTimerLoop()
         persistence.saveTasks(tasks)
@@ -530,6 +549,7 @@ public final class AppState {
     public func extendTask(taskID: UUID, byMinutes minutes: Int = 15) {
         guard let idx = tasks.firstIndex(where: { $0.id == taskID }) else { return }
         tasks[idx].calibratedMinutes += minutes
+        tasks[idx].updatedAt = Date()
         if let end = tasks[idx].scheduledEnd {
             tasks[idx].scheduledEnd = end.addingTimeInterval(TimeInterval(minutes * 60))
         } else if let start = tasks[idx].scheduledStart {
@@ -550,9 +570,10 @@ public final class AppState {
         tasks[idx].status = .inbox
         tasks[idx].scheduledStart = nil
         tasks[idx].scheduledEnd = nil
+        tasks[idx].updatedAt = Date()
         persistence.saveTasks(tasks)
         rescheduleAll(fromNow: true, showFeedback: false)
-        showBanner("已将「\(tasks[idx].title)」顺延并重排至后续空闲时段", style: .info)
+        showBanner("已将「\(tasks[idx].title)」推迟到后续空闲时段", style: .info)
     }
 
     public func completeTask(taskID: UUID, overrideActualMinutes: Int? = nil) {
@@ -566,16 +587,18 @@ public final class AppState {
         guard let idx = tasks.firstIndex(where: { $0.id == taskID }) else { return }
         let now = Date()
         let task = tasks[idx]
-        let computedActual = max(
-            1,
-            overrideActualMinutes ?? max(
-                Int((Double(task.actualFocusedSeconds) / 60.0).rounded()),
-                task.calibratedMinutes
-            )
-        )
+        let computedActual: Int
+        if let overrideActualMinutes {
+            computedActual = max(1, overrideActualMinutes)
+        } else if task.actualFocusedSeconds >= 60 {
+            computedActual = max(1, Int((Double(task.actualFocusedSeconds) / 60.0).rounded()))
+        } else {
+            computedActual = max(1, task.calibratedMinutes)
+        }
 
         tasks[idx].status = .completed
         tasks[idx].completedAt = now
+        tasks[idx].updatedAt = now
         for stepIdx in tasks[idx].microSteps.indices {
             tasks[idx].microSteps[stepIdx].isDone = true
         }
@@ -606,6 +629,7 @@ public final class AppState {
                 bucket: targetBucket,
                 snapshot: calibration
             )
+            tasks[j].updatedAt = now
         }
 
         if let eventID = task.calendarEventID {
@@ -616,30 +640,70 @@ public final class AppState {
         persistence.saveTasks(tasks)
         persistence.saveCompletions(completions)
         syncTasksToCalendarIfEnabled()
+        if preferences.markdownTaskSyncEnabled {
+            _ = try? MarkdownTaskSyncService.exportTasks(tasks, toDirectory: preferences.notesDirectoryPath)
+        }
 
-        let catMult = calibration.categoryCalibrations[task.category]?.multiplier ?? calibration.globalMultiplier
+        if let earlyEval = SchedulingEngine.evaluateEarlyFinish(
+            completedTask: task,
+            now: now,
+            remainingTasks: tasks,
+            restBufferMinutes: preferences.earlyFinishRestBufferMinutes
+        ) {
+            if preferences.autoPullForwardOnEarlyFinish {
+                pullForwardAfterEarlyFinish(anchor: earlyEval.suggestedAnchor, savedMinutes: earlyEval.savedMinutes)
+                return
+            }
+            pendingEarlyFinishPrompt = EarlyFinishPrompt(
+                completedTitle: task.title,
+                savedMinutes: earlyEval.savedMinutes,
+                suggestedAnchor: earlyEval.suggestedAnchor,
+                nextTaskTitle: earlyEval.nextTaskTitle
+            )
+        }
+
         let toast = String(
-            format: "完成「%@」！预估 %dm → 实际 %dm · %@系数更新为 %.2f×",
+            format: "已完成「%@」（实际 %d 分钟，原预估 %d 分钟）",
             String(task.title.prefix(12)),
-            task.rawEstimatedMinutes,
             computedActual,
-            task.category.displayName,
-            catMult
+            task.rawEstimatedMinutes
         )
         showBanner(toast, style: .success)
         notifications.sendImmediateNotification(title: "任务已完成", body: toast, enabled: preferences.notificationsEnabled)
+    }
+
+    public func pullForwardAfterEarlyFinish(anchor: Date? = nil, savedMinutes: Int? = nil) {
+        let prompt = pendingEarlyFinishPrompt
+        let effectiveAnchor = anchor
+            ?? prompt?.suggestedAnchor
+            ?? Date().addingTimeInterval(TimeInterval(preferences.earlyFinishRestBufferMinutes * 60))
+        _ = savedMinutes ?? prompt?.savedMinutes ?? 10
+        pendingEarlyFinishPrompt = nil
+
+        rescheduleAll(fromNow: true, anchorOverride: effectiveAnchor, showFeedback: false)
+        showBanner(
+            "已前移后续任务，留出 \(preferences.earlyFinishRestBufferMinutes) 分钟休息",
+            style: .success
+        )
+    }
+
+    public func dismissEarlyFinishPrompt() {
+        pendingEarlyFinishPrompt = nil
     }
 
     public func toggleMicroStep(taskID: UUID, stepID: UUID) {
         guard let tIdx = tasks.firstIndex(where: { $0.id == taskID }),
               let sIdx = tasks[tIdx].microSteps.firstIndex(where: { $0.id == stepID }) else { return }
         tasks[tIdx].microSteps[sIdx].isDone.toggle()
+        tasks[tIdx].updatedAt = Date()
         persistence.saveTasks(tasks)
     }
 
     public func updateTask(_ updated: FlowTask) {
         guard let idx = tasks.firstIndex(where: { $0.id == updated.id }) else { return }
-        tasks[idx] = updated
+        var stamped = updated
+        stamped.updatedAt = Date()
+        tasks[idx] = stamped
         persistence.saveTasks(tasks)
         syncTasksToCalendarIfEnabled()
     }
@@ -666,14 +730,14 @@ public final class AppState {
         completions.removeAll { $0.id == id }
         calibration = AdaptiveEstimator.analyze(records: completions)
         persistence.saveCompletions(completions)
-        showBanner("已移除该条异常样本，校准模型已重新计算。", style: .info)
+        showBanner("已移除该条记录，耗时倍率已更新", style: .info)
     }
 
     public func resetAllCalibration() {
         completions.removeAll()
         calibration = .empty
         persistence.saveCompletions([])
-        showBanner("已重置自适应校准历史。", style: .info)
+        showBanner("已重置时间校准记录", style: .info)
     }
 
     public func loadSampleDemoData() {
@@ -703,7 +767,7 @@ public final class AppState {
                 microSteps: [
                     MicroStep(title: "检查菜单栏倒计时与字体对齐", estimatedMinutes: 10),
                     MicroStep(title: "测试 ⌥Space 悬浮速记窗粘贴图片", estimatedMinutes: 15),
-                    MicroStep(title: "验证一键重排写入系统日历", estimatedMinutes: 20)
+                    MicroStep(title: "验证重排剩余任务写入系统日历", estimatedMinutes: 20)
                 ],
                 deadline: cal.date(bySettingHour: 21, minute: 0, second: 0, of: now)
             ),
@@ -735,7 +799,7 @@ public final class AppState {
         tasks.append(contentsOf: demoTasks)
 
         let demoNote = MemoNote(
-            title: "防拖延机制灵感：微步骤先启动",
+            title: "任务拆解灵感：先用子步骤启动",
             content: "把大任务拆成 5 分钟能开始的动作后，心理阻力明显降低。下午容易犯困，适合排杂务和沟通。",
             category: .idea,
             tags: ["效率", "FluxPace"]
@@ -746,7 +810,7 @@ public final class AppState {
         persistence.saveNotes(notes)
         persistence.saveTasks(tasks)
         rescheduleAll(fromNow: true, showFeedback: false)
-        showBanner("已加载体验示例数据与校准样本，并完成今日排期！", style: .success)
+        showBanner("已加载示例数据并排好今日日程", style: .success)
     }
 
     // MARK: - ManageBac DDL Sync & Multi-Day Academic Planning
@@ -801,7 +865,7 @@ public final class AppState {
         let urlString = preferences.manageBacICSURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !urlString.isEmpty else {
             if !silent {
-                showBanner("请先填写 ManageBac iCal (.ics) 订阅链接，或使用内置网页登录自动抓取。", style: .warning)
+                showBanner("请先填写 iCal 链接，或点「从网页导入」登录获取", style: .warning)
             }
             return
         }
@@ -871,7 +935,7 @@ public final class AppState {
             }
             if generatedCount > 0 {
                 rescheduleAll(fromNow: true, showFeedback: false)
-                showBanner("\(sourceLabel)同步成功：发现 \(incoming.count) 项 DDL，已自动分散排期 \(generatedCount) 个时间块！", style: .success)
+                showBanner("\(sourceLabel)同步完成：发现 \(incoming.count) 项 DDL，已生成 \(generatedCount) 个任务块", style: .success)
                 return
             }
         }
@@ -919,9 +983,9 @@ public final class AppState {
         let count = generateTasksForManageBacItem(id: id)
         if count > 0 {
             rescheduleAll(fromNow: true, showFeedback: false)
-            showBanner("已生成并分散排入 \(count) 个跨天专注时段！", style: .success)
+            showBanner("已生成 \(count) 个任务块", style: .success)
         } else {
-            showBanner("该项类型为「日程活动」，未生成待办任务。", style: .info)
+            showBanner("该项类型为「日程」，未生成任务", style: .info)
         }
     }
 
@@ -932,9 +996,9 @@ public final class AppState {
         }
         if total > 0 {
             rescheduleAll(fromNow: true, showFeedback: false)
-            showBanner("已为所有待规划 DDL 生成并分散排入 \(total) 个跨天时间块！", style: .success)
+            showBanner("已为待规划 DDL 生成 \(total) 个任务块", style: .success)
         } else {
-            showBanner("所有有效 DDL 均已规划完成。", style: .info)
+            showBanner("所有有效 DDL 都已生成计划", style: .info)
         }
     }
 
@@ -1047,7 +1111,7 @@ public final class AppState {
         }
         persistence.saveTimetable(timetable)
         rescheduleAll(fromNow: true, showFeedback: false)
-        showBanner("课表已更新（共 \(timetable.count) 节，含 \(timetable.filter(\.isStudyPeriod).count) 节自习/晚自习）并已重排作业时间块！", style: .success)
+        showBanner("已更新课表（共 \(timetable.count) 节，含 \(timetable.filter(\.isStudyPeriod).count) 节自习），并重排今日任务", style: .success)
     }
 
     public func upsertCourseSlot(_ slot: CourseSlot) {
@@ -1110,6 +1174,142 @@ public final class AppState {
         }
     }
 
+    // MARK: - Knowledge Integrations (Reminders, Markdown Tasks, Daily Briefing)
+
+    public func requestRemindersPermission() async {
+        let granted = await remindersService.requestAccess()
+        remindersAuthState = remindersService.authorizationState
+        if granted {
+            showBanner("已开启提醒事项，可双向同步任务", style: .success)
+        } else {
+            showBanner("还没开启提醒事项权限，请到「系统设置 > 隐私与安全性 > 提醒事项」允许 FluxPace", style: .warning)
+        }
+    }
+
+    public func syncRemindersBidirectional(silent: Bool = false) async {
+        remindersAuthState = remindersService.authorizationState
+        if !remindersAuthState.canReadAndWrite {
+            let granted = await remindersService.requestAccess()
+            remindersAuthState = remindersService.authorizationState
+            if !granted {
+                if !silent {
+                    showBanner("还没开启提醒事项权限，请到「系统设置 > 隐私与安全性 > 提醒事项」允许 FluxPace", style: .warning)
+                }
+                return
+            }
+        }
+
+        isSyncingReminders = true
+        defer { isSyncingReminders = false }
+
+        do {
+            let result = try await remindersService.syncBidirectional(
+                tasks: tasks,
+                listName: preferences.remindersListName
+            )
+            let now = Date()
+            for completedID in result.pulledCompletedTaskIDs {
+                if let idx = tasks.firstIndex(where: { $0.id == completedID }),
+                   tasks[idx].status != .completed {
+                    tasks[idx].status = .completed
+                    tasks[idx].completedAt = now
+                    tasks[idx].updatedAt = now
+                    if let eventID = tasks[idx].calendarEventID {
+                        calendarService.removeEvent(identifier: eventID)
+                        tasks[idx].calendarEventID = nil
+                    }
+                }
+            }
+            for (taskID, remID) in result.updatedReminderIDs {
+                if let idx = tasks.firstIndex(where: { $0.id == taskID }) {
+                    tasks[idx].reminderID = remID
+                    tasks[idx].updatedAt = now
+                }
+            }
+            var addedCount = 0
+            for imported in result.importedTasks where !tasks.contains(where: { $0.id == imported.id }) {
+                tasks.insert(imported, at: 0)
+                addedCount += 1
+            }
+
+            persistence.saveTasks(tasks)
+            if !result.importedTasks.isEmpty || !result.pulledCompletedTaskIDs.isEmpty {
+                rescheduleAll(fromNow: true, showFeedback: false)
+            }
+            if !silent {
+                showBanner(
+                    "提醒事项同步完成：拉回完成 \(result.pulledCompletedTaskIDs.count) 项，新增 \(addedCount) 项，推送 \(result.pushedCount) 项。",
+                    style: .success
+                )
+            }
+        } catch {
+            if !silent {
+                showBanner("提醒事项同步失败：\(error.localizedDescription)", style: .warning)
+            }
+        }
+    }
+
+    public func syncMarkdownTasks(silent: Bool = false) {
+        let completedIDs = MarkdownTaskSyncService.scanCompletedTaskIDs(inDirectory: preferences.notesDirectoryPath)
+        let now = Date()
+        var newlyCompleted = 0
+
+        for id in completedIDs {
+            if let idx = tasks.firstIndex(where: { $0.id == id }),
+               tasks[idx].status != .completed && tasks[idx].status != .archived {
+                tasks[idx].status = .completed
+                tasks[idx].completedAt = now
+                tasks[idx].updatedAt = now
+                if let eventID = tasks[idx].calendarEventID {
+                    calendarService.removeEvent(identifier: eventID)
+                    tasks[idx].calendarEventID = nil
+                }
+                newlyCompleted += 1
+            }
+        }
+
+        do {
+            let url = try MarkdownTaskSyncService.exportTasks(tasks, toDirectory: preferences.notesDirectoryPath, now: now)
+            persistence.saveTasks(tasks)
+            if newlyCompleted > 0 {
+                rescheduleAll(fromNow: true, showFeedback: false)
+            }
+            if !silent {
+                showBanner(
+                    newlyCompleted > 0
+                        ? "已从 Markdown 回读完成 \(newlyCompleted) 项，并更新 \(url.lastPathComponent)。"
+                        : "已更新 \(url.lastPathComponent) 至笔记目录。",
+                    style: .success
+                )
+            }
+        } catch {
+            if !silent {
+                showBanner("Markdown 任务同步失败：\(error.localizedDescription)", style: .warning)
+            }
+        }
+    }
+
+    public func generateTodayBriefing() -> DailyBriefing {
+        DailyBriefingGenerator.generate(
+            now: Date(),
+            tasks: tasks,
+            timetable: timetable,
+            manageBacItems: manageBacItems,
+            completions: completions,
+            calibration: calibration
+        )
+    }
+
+    public func exportTodayBriefingToNotes() {
+        let briefing = generateTodayBriefing()
+        do {
+            let url = try DailyBriefingGenerator.exportBriefing(briefing, toDirectory: preferences.notesDirectoryPath)
+            showBanner("今日简报已归档：\(url.lastPathComponent)", style: .success)
+        } catch {
+            showBanner("归档简报失败：\(error.localizedDescription)", style: .warning)
+        }
+    }
+
     public func reloadFromDisk() {
         loadInitialState()
         showBanner("已从存储目录刷新最新数据。", style: .info)
@@ -1168,6 +1368,14 @@ public final class AppState {
             }
         }
     }
+}
+
+public struct EarlyFinishPrompt: Identifiable, Sendable {
+    public let id = UUID()
+    public let completedTitle: String
+    public let savedMinutes: Int
+    public let suggestedAnchor: Date
+    public let nextTaskTitle: String?
 }
 
 public struct StatusBanner: Identifiable, Sendable {

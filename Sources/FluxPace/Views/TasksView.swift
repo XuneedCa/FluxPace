@@ -3,7 +3,7 @@ import SwiftUI
 
 struct TasksView: View {
     enum TaskFilter: String, CaseIterable {
-        case active = "待办与排期"
+        case active = "进行中与待办"
         case completed = "已完成"
     }
 
@@ -15,9 +15,9 @@ struct TasksView: View {
         Group {
             if filteredTasks.isEmpty {
                 ContentUnavailableView(
-                    filter == .active ? "暂无活跃任务" : "暂无已完成任务",
+                    filter == .active ? "没有进行中的任务" : "还没有已完成的任务",
                     systemImage: "checklist",
-                    description: Text("使用全局快捷键 \(appState.preferences.hotKeyPreset.displayName) 捕获新任务，或在「今日排期」中快速添加。")
+                    description: Text("按 \(appState.preferences.hotKeyPreset.displayName) 快速捕获，或在「日程排期」右侧直接添加")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -45,11 +45,27 @@ struct TasksView: View {
                 .frame(width: 220)
             }
 
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    Button {
+                        Task { await appState.syncRemindersBidirectional(silent: false) }
+                    } label: {
+                        Label("同步 Apple 提醒事项", systemImage: "checklist.checked")
+                    }
+
+                    Button {
+                        appState.syncMarkdownTasks(silent: false)
+                    } label: {
+                        Label("同步 Obsidian Markdown (- [x])", systemImage: "doc.plaintext")
+                    }
+                } label: {
+                    Label("外部同步", systemImage: "arrow.triangle.branch")
+                }
+
                 Button {
                     appState.rescheduleAll(fromNow: true, showFeedback: true)
                 } label: {
-                    Label("重新自动排期", systemImage: "arrow.triangle.2.circlepath")
+                    Label("重排剩余任务", systemImage: "arrow.triangle.2.circlepath")
                 }
             }
         }

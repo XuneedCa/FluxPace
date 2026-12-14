@@ -14,6 +14,7 @@ struct TodayTimelineView: View {
     @State private var quickMinutes: Int = 30
     @State private var quickCategory: TaskCategory = .coding
     @State private var showClearCalendarAlert: Bool = false
+    @State private var showDailyBriefing: Bool = false
 
     private let hourHeight: CGFloat = 84
 
@@ -46,6 +47,13 @@ struct TodayTimelineView: View {
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
+                    showDailyBriefing = true
+                } label: {
+                    Label("每日简报", systemImage: "sun.horizon")
+                }
+                .help("查看今日课表、72 小时 DDL 与昨日耗时反馈")
+
+                Button {
                     appState.rescheduleAll(fromNow: true, showFeedback: true)
                 } label: {
                     Label("重排剩余任务", systemImage: "arrow.triangle.2.circlepath")
@@ -61,19 +69,22 @@ struct TodayTimelineView: View {
                     Button(role: .destructive) {
                         showClearCalendarAlert = true
                     } label: {
-                        Label("清空日历写入", systemImage: "calendar.badge.minus")
+                        Label("清空日历日程", systemImage: "calendar.badge.minus")
                     }
-                    .help("一键清空 FluxPace 写入系统日历的全部日程")
+                    .help("删除 FluxPace 写入系统日历的任务和课表日程")
                 }
             }
         }
-        .alert("确认清空 FluxPace 写入的系统日历日程？", isPresented: $showClearCalendarAlert) {
+        .alert("清空 FluxPace 写入的日历日程？", isPresented: $showClearCalendarAlert) {
             Button("取消", role: .cancel) {}
-            Button("确认清空", role: .destructive) {
+            Button("清空日程", role: .destructive) {
                 appState.clearAllCalendarWrites()
             }
         } message: {
-            Text("将仅删除由 FluxPace 写入系统日历的任务块和课表事件，你在其他日历中的个人日程不会受影响。")
+            Text("只删除 FluxPace 同步的任务和课表日程，不会影响你的其他日历。删除后可通过「重排剩余任务」重新写入。")
+        }
+        .sheet(isPresented: $showDailyBriefing) {
+            DailyBriefingSheet(appState: appState)
         }
     }
 
@@ -755,11 +766,7 @@ struct TodayTimelineView: View {
 
     private var quickAddBox: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("快速加入并排期")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            TextField("输入任务名称，回车自动排期...", text: $quickTitle)
+            TextField("输入任务名称，回车自动排期", text: $quickTitle)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit {
                     submitQuickAdd()
@@ -781,7 +788,7 @@ struct TodayTimelineView: View {
 
                 Spacer()
 
-                Button("排期") {
+                Button("添加") {
                     submitQuickAdd()
                 }
                 .fluxGlassButton(prominent: true)
@@ -822,7 +829,7 @@ struct TodayTimelineView: View {
 
             if !task.microSteps.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("防拖延微步骤")
+                    Text("子步骤")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     ForEach(task.microSteps) { step in
@@ -864,7 +871,7 @@ struct TodayTimelineView: View {
                         .fluxGlassButton(prominent: false)
                         .controlSize(.small)
 
-                    Button("重排") { appState.snoozeAndReschedule(taskID: task.id) }
+                    Button("稍后再做") { appState.snoozeAndReschedule(taskID: task.id) }
                         .fluxGlassButton(prominent: false)
                         .controlSize(.small)
                 }
@@ -877,12 +884,12 @@ struct TodayTimelineView: View {
     private var unscheduledQueueSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("待排期队列 (\(appState.unscheduledTasks.count))")
+                Text("待排期 (\(appState.unscheduledTasks.count))")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !appState.unscheduledTasks.isEmpty {
-                    Button("一键排期") {
+                    Button("自动排期") {
                         appState.rescheduleAll(fromNow: true, showFeedback: true)
                     }
                     .font(.caption)
@@ -890,12 +897,7 @@ struct TodayTimelineView: View {
                 }
             }
 
-            if appState.unscheduledTasks.isEmpty {
-                Text("所有待办都已分配时间块。")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .padding(.vertical, 8)
-            } else {
+            if !appState.unscheduledTasks.isEmpty {
                 ForEach(appState.unscheduledTasks) { task in
                     HStack {
                         Circle()

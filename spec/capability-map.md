@@ -13,16 +13,16 @@
 
 | Module id | Phase | Responsibility | Depends on | Target Spec |
 |---|---|---|---|---|
-| `core-crossplatform` | V2.0 | 剥离 `FluxPaceCore` 中的仅 macOS 依赖（`AppKit` 图像类型、`Bundle` 假定），支持 macOS + iOS/iPadOS 共用核心库编译与单测 | — | `spec/SPEC-core-crossplatform.md` |
-| `intel-mac-compat` | V2.0 | 新增 `x86_64` / `lipo` Universal Binary (`arm64 + x86_64`) 构建打包流程，并验证 macOS 14/15 降级 UI 与无端侧 AI 机型回退路径 | — | `spec/SPEC-intel-mac-compat.md` |
-| `sync-engine` | V2.0 | 多端同步协议抽象：`iCloud Drive` 文件协调与字段级合并（近期）、CloudKit 私有库增量实时同步与倒计时状态接力（远期） | `core-crossplatform` | `spec/SPEC-sync-engine.md` |
+| `core-crossplatform` | V2.0 (Core 已完成) | 剥离 `FluxPaceCore` 中的仅 macOS 依赖（`AppKit` 链接、条件编译 `CloudDocs`），支持 macOS + iOS 平台声明编译与单测 | — | `spec/SPEC-core-crossplatform.md` |
+| `intel-mac-compat` | V2.0 (已完成) | 新增 `x86_64` / `lipo` Universal Binary (`arm64 + x86_64`) 构建打包流程与 `.github/workflows/ci.yml` 交叉编译检查 | — | `spec/SPEC-intel-mac-compat.md` |
+| `sync-engine` | V2.0 (短期版已完成) | `NSFileCoordinator` 协调读写 + `SyncMerger` LWW 冲突合并（已交付）；CloudKit 私有库增量实时同步（待开发者账号） | `core-crossplatform` | `spec/SPEC-sync-engine.md` |
 | `ios-companion` | V2.0 | iOS / iPadOS 原生客户端（Liquid Glass）：今日时间轴、周课表、移动端文字/拍照速记、Live Activities 灵动岛计时与锁屏小组件 | `core-crossplatform`, `sync-engine` | `spec/SPEC-ios-companion.md` |
 | `voice-capture` | V2.1 | 全局快捷键按住说话 / 语音速记（端侧 `Speech` 或本地 Whisper / AI 音频转写），零摩擦转待办并排期 | `core-crossplatform` | `spec/SPEC-voice-capture.md` |
 | `clipboard-file-hub` | V2.1 | 剪贴板全文历史检索 + 截图/PDF/发票拖拽与监听语义重命名、标签提取及自动文件夹归档（含撤销栈） | `core-crossplatform` | `spec/SPEC-clipboard-file-hub.md` |
 | `lms-connectors` | V2.2 | 学业与教务平台插件化协议（扩展 Canvas / Google Classroom / Moodle / Blackboard），支持单双周自动轮换、假期调休覆盖与状态回写 | `core-crossplatform` | `spec/SPEC-lms-connectors.md` |
-| `adaptive-scheduler-v2` | V2.2 | 时间轴画布直接拖拽调整/锁定块、任务前后置依赖链、按星期×科目细化精力曲线、macOS Focus Mode 联动与番茄钟节律 | `core-crossplatform` | `spec/SPEC-adaptive-scheduler-v2.md` |
+| `adaptive-scheduler-v2` | V2.2 (提前前移已完成) | 提前完成顺势前移重排（已交付）；时间轴画布直接拖拽调整/锁定块、任务前后置依赖链、按星期×科目细化精力曲线、macOS Focus Mode 联动与番茄钟节律 | `core-crossplatform` | `spec/SPEC-adaptive-scheduler-v2.md` |
 | `on-device-ai` | V3.0 | 接入 Apple `_FoundationModels`（Apple Intelligence）免 Key 端侧推理；以及用户显式触发/低频隐私可控的本地屏幕上下文回溯检索 | `core-crossplatform` | `spec/SPEC-on-device-ai.md` |
-| `knowledge-integrations` | V3.0 | Apple Reminders 双向同步、Obsidian / Notion 双向待办勾连，以及每日学业 DDL 与高效时段简报汇总 | `core-crossplatform`, `sync-engine` | `spec/SPEC-knowledge-integrations.md` |
+| `knowledge-integrations` | V3.0 (已交付) | Apple Reminders 双向同步、Obsidian `FluxPaceTasks.md` `- [x]` 双向待办勾连，以及每日学业 DDL 与高效时段简报汇总 | `core-crossplatform`, `sync-engine` | `spec/SPEC-knowledge-integrations.md` |
 | `distribution-pipeline` | V3.0 | Developer ID 签名公证（`notarytool`）、定制 DMG 安装包、Sparkle 应用内自动更新与 GitHub Actions CI/CD 自动化双版本构建 | `intel-mac-compat` | `spec/SPEC-distribution-pipeline.md` |
 
 ## Dependency Graph & Build Order

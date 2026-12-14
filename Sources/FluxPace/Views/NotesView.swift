@@ -11,9 +11,9 @@ struct NotesView: View {
         Group {
             if appState.notes.isEmpty {
                 ContentUnavailableView(
-                    "暂无 MemoDrop 笔记",
+                    "还没有笔记",
                     systemImage: "tray",
-                    description: Text("按 \(appState.preferences.hotKeyPreset.displayName) 记录灵感、书影音或消费账单，会自动转为本地 Markdown 归档。")
+                    description: Text("按 \(appState.preferences.hotKeyPreset.displayName) 快速捕获灵感、书影音或消费记录")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -24,8 +24,7 @@ struct NotesView: View {
                         if filteredNotes.isEmpty {
                             ContentUnavailableView(
                                 "没有匹配的笔记",
-                                systemImage: "magnifyingglass",
-                                description: Text("尝试更换分类或搜索关键词。")
+                                systemImage: "magnifyingglass"
                             )
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 32)
@@ -41,7 +40,7 @@ struct NotesView: View {
             }
         }
         .searchable(text: $searchText, prompt: "搜索标题、内容或标签")
-        .navigationTitle("碎片笔记")
+        .navigationTitle("笔记")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

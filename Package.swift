@@ -4,7 +4,8 @@ import PackageDescription
 let package = Package(
     name: "FluxPace",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v14),
+        .iOS(.v17)
     ],
     products: [
         .library(
@@ -23,8 +24,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("EventKit"),
                 .linkedFramework("Vision"),
-                .linkedFramework("Security"),
-                .linkedFramework("AppKit")
+                .linkedFramework("Security")
             ]
         ),
         .executableTarget(

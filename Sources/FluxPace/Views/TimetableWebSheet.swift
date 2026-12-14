@@ -9,7 +9,7 @@ struct TimetableWebSheet: View {
     @Environment(\.openWindow) private var openWindow
 
     @State private var urlInput: String = ""
-    @State private var statusText: String = "请先登录教务系统，打开你的「个人课表 / 课程表」页面，然后点击右上角「AI 识别当前课表」。"
+    @State private var statusText: String = "登录教务系统并打开个人课表页，再识别当前课表"
     @State private var includeScreenshot: Bool = true
     @State private var webController = TimetableWebController()
 
@@ -82,14 +82,7 @@ struct TimetableWebSheet: View {
             Button {
                 Task { await extractTimetable() }
             } label: {
-                if appState.isSyncingTimetable {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("AI 识别中...")
-                    }
-                } else {
-                    Label("AI 识别当前课表", systemImage: "sparkles")
-                }
+                Label("识别当前课表", systemImage: "sparkles")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -104,8 +97,12 @@ struct TimetableWebSheet: View {
 
     private var statusBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "tablecells")
-                .foregroundStyle(.secondary)
+            if appState.isSyncingTimetable {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "tablecells")
+                    .foregroundStyle(.secondary)
+            }
             Text(statusText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -132,7 +129,7 @@ struct TimetableWebSheet: View {
                     .foregroundStyle(result.usedAI ? .green : .orange)
                     Spacer()
                     if !result.usedAI {
-                        Button("去配置 AI Key") {
+                        Button("配置 API Key") {
                             NSApp.activate(ignoringOtherApps: true)
                             openWindow(id: "settings")
                         }
@@ -152,9 +149,9 @@ struct TimetableWebSheet: View {
 
             if draftSlots.isEmpty {
                 ContentUnavailableView(
-                    "未识别到课程表",
+                    "没找到课程表",
                     systemImage: "calendar.badge.exclamationmark",
-                    description: Text("请点击进入教务系统的「个人课表」页面，待表格显示完整后再点击「AI 识别当前课表」。")
+                    description: Text("打开教务系统的个人课表页，待表格加载完再试。")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -199,7 +196,7 @@ struct TimetableWebSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("导入课表并重排作业") {
+                Button("导入课表") {
                     let chosen = draftSlots.filter(\.isSelected).map(\.slot)
                     appState.replaceTimetable(chosen)
                     dismiss()
@@ -230,7 +227,7 @@ struct TimetableWebSheet: View {
         let tableText = await webController.extractStructuredTableAndText()
         let screenshotPNG = includeScreenshot ? await webController.captureViewportPNG() : nil
 
-        statusText = "正在调用 \(appState.preferences.aiProvider.displayName) 解析教务课表..."
+        statusText = "正在识别当前课表…"
         let result = await appState.extractTimetableWithAI(
             pageText: tableText,
             pageURL: urlInput,

@@ -233,6 +233,8 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
     public var totalSessions: Int?
     public var targetDay: Date?
     public var mustSpreadAcrossDistinctDays: Bool
+    public var updatedAt: Date
+    public var reminderID: String?
 
     public init(
         id: UUID = UUID(),
@@ -262,7 +264,9 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
         sessionIndex: Int? = nil,
         totalSessions: Int? = nil,
         targetDay: Date? = nil,
-        mustSpreadAcrossDistinctDays: Bool = false
+        mustSpreadAcrossDistinctDays: Bool = false,
+        updatedAt: Date? = nil,
+        reminderID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -293,6 +297,8 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
         self.totalSessions = totalSessions
         self.targetDay = targetDay
         self.mustSpreadAcrossDistinctDays = mustSpreadAcrossDistinctDays
+        self.updatedAt = updatedAt ?? createdAt
+        self.reminderID = reminderID
     }
 
     public init(from decoder: Decoder) throws {
@@ -326,6 +332,8 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
         totalSessions = try c.decodeIfPresent(Int.self, forKey: .totalSessions)
         targetDay = try c.decodeIfPresent(Date.self, forKey: .targetDay)
         mustSpreadAcrossDistinctDays = try c.decodeIfPresent(Bool.self, forKey: .mustSpreadAcrossDistinctDays) ?? false
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
     }
 
     public var activePlannedMinutes: Int {
@@ -382,6 +390,7 @@ public struct MemoNote: Identifiable, Codable, Hashable, Sendable {
     public var createdAt: Date
     public var markdownFilePath: String?
     public var sourceImagePath: String?
+    public var updatedAt: Date
 
     public init(
         id: UUID = UUID(),
@@ -392,7 +401,8 @@ public struct MemoNote: Identifiable, Codable, Hashable, Sendable {
         amount: String? = nil,
         createdAt: Date = Date(),
         markdownFilePath: String? = nil,
-        sourceImagePath: String? = nil
+        sourceImagePath: String? = nil,
+        updatedAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -403,6 +413,21 @@ public struct MemoNote: Identifiable, Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.markdownFilePath = markdownFilePath
         self.sourceImagePath = sourceImagePath
+        self.updatedAt = updatedAt ?? createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        category = try c.decodeIfPresent(NoteCategory.self, forKey: .category) ?? .memo
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        amount = try c.decodeIfPresent(String.self, forKey: .amount)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        markdownFilePath = try c.decodeIfPresent(String.self, forKey: .markdownFilePath)
+        sourceImagePath = try c.decodeIfPresent(String.self, forKey: .sourceImagePath)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
     }
 }
 
@@ -689,6 +714,12 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public var cachedModels: [String]
     public var syncTimetableToCalendar: Bool
     public var hasRequestedCalendarPermissionOnLaunch: Bool
+    public var updatedAt: Date
+    public var autoPullForwardOnEarlyFinish: Bool
+    public var earlyFinishRestBufferMinutes: Int
+    public var remindersSyncEnabled: Bool
+    public var remindersListName: String
+    public var markdownTaskSyncEnabled: Bool
 
     public init(
         workStartHour: Int = 9,
@@ -728,7 +759,13 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         filterNonTaskScores: Bool = true,
         cachedModels: [String] = [],
         syncTimetableToCalendar: Bool = false,
-        hasRequestedCalendarPermissionOnLaunch: Bool = false
+        hasRequestedCalendarPermissionOnLaunch: Bool = false,
+        updatedAt: Date = Date.distantPast,
+        autoPullForwardOnEarlyFinish: Bool = false,
+        earlyFinishRestBufferMinutes: Int = 5,
+        remindersSyncEnabled: Bool = false,
+        remindersListName: String = "FluxPace",
+        markdownTaskSyncEnabled: Bool = false
     ) {
         self.workStartHour = workStartHour
         self.workStartMinute = workStartMinute
@@ -768,6 +805,12 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         self.cachedModels = cachedModels
         self.syncTimetableToCalendar = syncTimetableToCalendar
         self.hasRequestedCalendarPermissionOnLaunch = hasRequestedCalendarPermissionOnLaunch
+        self.updatedAt = updatedAt
+        self.autoPullForwardOnEarlyFinish = autoPullForwardOnEarlyFinish
+        self.earlyFinishRestBufferMinutes = max(0, min(30, earlyFinishRestBufferMinutes))
+        self.remindersSyncEnabled = remindersSyncEnabled
+        self.remindersListName = remindersListName.isEmpty ? "FluxPace" : remindersListName
+        self.markdownTaskSyncEnabled = markdownTaskSyncEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -815,6 +858,13 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         cachedModels = try c.decodeIfPresent([String].self, forKey: .cachedModels) ?? []
         syncTimetableToCalendar = try c.decodeIfPresent(Bool.self, forKey: .syncTimetableToCalendar) ?? false
         hasRequestedCalendarPermissionOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .hasRequestedCalendarPermissionOnLaunch) ?? false
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date.distantPast
+        autoPullForwardOnEarlyFinish = try c.decodeIfPresent(Bool.self, forKey: .autoPullForwardOnEarlyFinish) ?? false
+        earlyFinishRestBufferMinutes = max(0, min(30, try c.decodeIfPresent(Int.self, forKey: .earlyFinishRestBufferMinutes) ?? 5))
+        remindersSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .remindersSyncEnabled) ?? false
+        let rList = try c.decodeIfPresent(String.self, forKey: .remindersListName) ?? "FluxPace"
+        remindersListName = rList.isEmpty ? "FluxPace" : rList
+        markdownTaskSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .markdownTaskSyncEnabled) ?? false
     }
 
     private enum LegacyCodingKeys: String, CodingKey {
@@ -1025,6 +1075,7 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
     /// True for 晚自习 / 自习课 / Study Hall where homework CAN be scheduled.
     public var isStudyPeriod: Bool
     public var weekParity: WeekParity
+    public var updatedAt: Date
 
     public init(
         id: UUID = UUID(),
@@ -1037,7 +1088,8 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
         location: String = "",
         teacher: String = "",
         isStudyPeriod: Bool? = nil,
-        weekParity: WeekParity = .all
+        weekParity: WeekParity = .all,
+        updatedAt: Date = Date()
     ) {
         self.id = id
         self.name = name
@@ -1050,6 +1102,24 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
         self.teacher = teacher
         self.isStudyPeriod = isStudyPeriod ?? Self.isLikelyStudyPeriod(name: name)
         self.weekParity = weekParity
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        let decodedName = try c.decode(String.self, forKey: .name)
+        name = decodedName
+        weekday = max(1, min(7, try c.decode(Int.self, forKey: .weekday)))
+        startHour = max(0, min(23, try c.decode(Int.self, forKey: .startHour)))
+        startMinute = max(0, min(59, try c.decode(Int.self, forKey: .startMinute)))
+        endHour = max(0, min(23, try c.decode(Int.self, forKey: .endHour)))
+        endMinute = max(0, min(59, try c.decode(Int.self, forKey: .endMinute)))
+        location = try c.decodeIfPresent(String.self, forKey: .location) ?? ""
+        teacher = try c.decodeIfPresent(String.self, forKey: .teacher) ?? ""
+        isStudyPeriod = try c.decodeIfPresent(Bool.self, forKey: .isStudyPeriod) ?? Self.isLikelyStudyPeriod(name: decodedName)
+        weekParity = try c.decodeIfPresent(WeekParity.self, forKey: .weekParity) ?? .all
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date.distantPast
     }
 
     public var startMinutesFromMidnight: Int {

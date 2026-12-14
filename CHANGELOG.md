@@ -2,6 +2,33 @@
 
 All notable changes to **FluxPace** (formerly FlowBlock) are documented in this file.
 
+## [v1.4.0] - 2026-12-14
+
+### Added
+- **提前完成顺势前移重排（Early-Finish Pull-Forward）**：
+  - 在 `SchedulingEngine` 新增 `evaluateEarlyFinish`，当专注任务提前 `≥ 10m` 完成时，根据用户配置的最小休息缓冲（默认 `5m`，可在设置调整 `0–30m`）计算前移锚点。
+  - 修复 `completeTask` 提前完成时实际耗时被 `calibratedMinutes` 夹高的负偏差问题，确保提前完成也能正确校准历史效率系数。
+  - 支持「自动顺势前移」开关，或在菜单栏弹窗与主看板底部弹出 Liquid Glass 轻量确认条（「顺势前移 / 先休息」），前移时严格遵守大作业 `mustSpreadAcrossDistinctDays` 跨天分散约束。
+- **Intel Mac Universal Binary (`arm64 + x86_64`) 与 GitHub Actions CI**：
+  - `scripts/build_app.sh` 新增 `--arch arm64 | x86_64 | universal` 支持：通过 `--triple x86_64-apple-macosx14.0` 交叉编译并分别对双切片注入 `vtool` `sdk 26.5`，使用 `lipo -create` 合并为通用二进制；`scripts/publish_release.sh` 默认打出单 Release 双版本 Universal 包。
+  - 新增 `.github/workflows/ci.yml`，在 `macos-15` 自动执行 `swift test`、对外版/校内版编译及 `x86_64` 交叉编译检查。
+- **DMG 视觉安装引导与双版本镜像分发**：
+  - 新增 `scripts/generate_dmg_bg.swift` 与 `scripts/create_dmg.sh`：采用浅色冰透 Liquid Glass 引导背景（`680×440` 1:1 像素对齐 Finder 窗口，保证黑色图标标签清晰可读），配置左右对称拖放槽位与流动箭头引导，并隐藏 Finder 工具栏、状态栏与路径栏。
+  - `scripts/publish_release.sh` 同步生成并上传对外通用版与校内专供版 `.dmg` 安装镜像。
+- **`FluxPaceCore` 跨平台解耦与 iCloud 冲突协调同步**：
+  - 移除 `Package.swift` 中 `FluxPaceCore` 对 `AppKit` 的多余链接并声明 `.iOS(.v17)` 目标；在 `PersistenceStore` 中将 macOS `CloudDocs` 路径包裹于 `#if os(macOS)` 条件编译。
+  - 新增纯函数冲突合并引擎 `SyncMerger`（任务/笔记/课表/偏好 LWW + 合并与 ManageBac `isPlanned` 保留），并在 `PersistenceStore` 接入 `NSFileCoordinator` 协调读写与切换目录自动合并，防止双版本并发写入互相覆盖。
+- **外部生态双向联动与每日简报**：
+  - **Apple 提醒事项双向同步 (`EventKitRemindersService`)**：支持读写专属提醒事项列表（自动导入新建提醒、双向同步完成状态，并在 `Info.plist` 注入提醒权限说明）。
+  - **Obsidian / Markdown 任务双向同步 (`MarkdownTaskSyncService`)**：在笔记目录生成 `FluxPaceTasks.md`，支持在外部编辑器勾选 `- [x]` 后一键回读同步完成状态。
+  - **每日节奏简报 (`DailyBriefingGenerator` & `DailyBriefingSheet`)**：一键聚合今日正式课与自习课、未来 72 小时高优 DDL、今日已排时间块、昨日校准反馈与最佳专注时段，支持复制或归档为 Markdown。
+- **单元测试扩充**：新增 `V14FeaturesTests`（6 项测试），全套 `FluxPaceCoreTests` 扩展至 **7 个 Suite · 35 项测试**。
+
+### Changed
+- **全界面文案精简与术语统一**：
+  - 统一核心名词与动作词表：全产品统一使用 **「笔记」**（移除 `MemoDrop`）、**「快速捕获」**、**「稍后再做」**（区分单条推迟与全局「重排剩余任务」）、**「子步骤」** 与 **「耗时倍率」**。
+  - 清除按钮里的实现细节、加载状态文字与公文腔：将网页抓取/复制按钮恢复纯动作标签、统一 3 处「清空日历日程」与「重置时间校准记录」危险操作的恢复边界说明、删除洞察/捕获/空态中的说明书式旁白与多余感叹号。
+
 ## [v1.3.2] - 2026-12-11
 
 ### Changed & Fixed

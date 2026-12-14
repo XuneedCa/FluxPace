@@ -140,15 +140,15 @@ struct QuickCaptureView: View {
             Image(systemName: "bolt.circle.fill")
                 .foregroundStyle(.tint)
                 .font(.title3)
-            Text("FluxPace 零摩擦捕获")
+            Text("快速捕获")
                 .font(.headline)
 
             Spacer()
 
             Picker("", selection: $modeHint) {
-                Text("AI 智能判定").tag(CaptureModeHint.auto)
-                Text("强制任务").tag(CaptureModeHint.forceTask)
-                Text("强制笔记").tag(CaptureModeHint.forceNote)
+                Text("自动").tag(CaptureModeHint.auto)
+                Text("任务").tag(CaptureModeHint.forceTask)
+                Text("笔记").tag(CaptureModeHint.forceNote)
             }
             .pickerStyle(.segmented)
             .frame(width: 220)
@@ -188,7 +188,7 @@ struct QuickCaptureView: View {
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             if inputText.isEmpty {
-                Text("输入任务、想法、消费记录，或直接拖入/粘贴截图…（例：今天把登录 bug 修掉大概 45m / 咖啡花了 ¥32）")
+                Text("记个任务或想法，也支持粘贴、拖入截图（如：写物理实验报告 45m）")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 13)
@@ -206,13 +206,8 @@ struct QuickCaptureView: View {
                 .frame(width: 56, height: 42)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("已附带截图 / 图片")
-                    .font(.caption.weight(.medium))
-                Text("AI 多模态 & 本地 Vision OCR 将共同识别内容")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            Text("已附带图片")
+                .font(.caption.weight(.medium))
 
             Spacer()
 
@@ -232,8 +227,8 @@ struct QuickCaptureView: View {
         HStack {
             Label(
                 appState.preferences.aiProvider == .offlineOnly
-                    ? "当前为纯离线本地规则解析（可在设置中配置 Gemini / OpenAI / Ollama）"
-                    : "AI 引擎：\(appState.preferences.aiProvider.displayName) · \(appState.preferences.aiModel)",
+                    ? "本地规则识别"
+                    : "\(appState.preferences.aiProvider.displayName) · \(appState.preferences.aiModel)",
                 systemImage: "sparkles"
             )
             .font(.caption)
@@ -241,7 +236,7 @@ struct QuickCaptureView: View {
 
             Spacer()
 
-            Text("⌘↩ 解析或快速入库 · Esc 关闭")
+            Text("⌘↩ 识别 · Esc 关闭")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -252,7 +247,7 @@ struct QuickCaptureView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label(
-                    result.kind == .task ? "识别为：行动任务" : "识别为：MemoDrop 笔记",
+                    result.kind == .task ? "已识别为任务" : "已识别为笔记",
                     systemImage: result.kind == .task ? "checkmark.circle.fill" : "note.text"
                 )
                 .font(.caption.weight(.semibold))
@@ -265,7 +260,7 @@ struct QuickCaptureView: View {
 
                 Spacer()
 
-                Button("重析") {
+                Button("重新识别") {
                     Task { await runAnalysis() }
                 }
                 .font(.caption)
@@ -313,7 +308,7 @@ struct QuickCaptureView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("防拖延微步骤（降低启动阻力）")
+                    Text("子步骤")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     ForEach(Array(editableSteps.enumerated()), id: \.offset) { idx, step in
@@ -366,11 +361,6 @@ struct QuickCaptureView: View {
                             .frame(width: 90)
                     }
                 }
-                Text("将自动写入 Markdown 文件夹：\(appState.preferences.notesDirectoryPath)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
             }
         }
         .padding(12)
@@ -380,12 +370,18 @@ struct QuickCaptureView: View {
     private var bottomActions: some View {
         HStack {
             if parsedResult?.kind == .task || parsedResult == nil {
-                Toggle("保存后自动排入今日空闲时段", isOn: $autoSchedule)
+                Toggle("保存后自动排期", isOn: $autoSchedule)
                     .toggleStyle(.checkbox)
                     .font(.caption)
             }
 
             Spacer()
+
+            if appState.isAnalyzingCapture {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(.trailing, 4)
+            }
 
             FluxGlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
@@ -396,22 +392,14 @@ struct QuickCaptureView: View {
                     .keyboardShortcut(.cancelAction)
 
                     if parsedResult == nil {
-                        Button {
+                        Button("识别内容") {
                             Task { await runAnalysis() }
-                        } label: {
-                            if appState.isAnalyzingCapture {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .padding(.horizontal, 6)
-                            } else {
-                                Text("AI 拆解预览")
-                            }
                         }
                         .fluxGlassButton(prominent: true)
                         .disabled((inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageData == nil) || appState.isAnalyzingCapture)
                         .keyboardShortcut(.return, modifiers: [.command])
                     } else {
-                        Button(parsedResult?.kind == .task ? "确认排期入库" : "归档到 Markdown") {
+                        Button(parsedResult?.kind == .task ? (autoSchedule ? "添加并排期" : "加入任务池") : "保存笔记") {
                             commitParsedResult()
                         }
                         .fluxGlassButton(prominent: true)

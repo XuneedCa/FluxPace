@@ -26,7 +26,7 @@ struct TimetableView: View {
                 StudyWindowsEditorView(appState: appState)
             }
         }
-        .navigationTitle("课表与作业时段")
+        .navigationTitle("课表与时段")
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("", selection: $subTab) {
@@ -42,7 +42,7 @@ struct TimetableView: View {
                 Button {
                     showWebSheet = true
                 } label: {
-                    Label("教务系统抓取", systemImage: "globe")
+                    Label("从教务导入", systemImage: "globe")
                 }
 
                 Button {
@@ -55,7 +55,7 @@ struct TimetableView: View {
                     Button {
                         showPasteSheet = true
                     } label: {
-                        Label("粘贴 / 截图 AI 识别", systemImage: "sparkles.rectangle.stack")
+                        Label("粘贴或截图导入", systemImage: "sparkles.rectangle.stack")
                     }
 
                     Divider()
@@ -63,7 +63,7 @@ struct TimetableView: View {
                     Button {
                         appState.loadSampleTimetableData()
                     } label: {
-                        Label("加载示例课表（含晚自习）", systemImage: "wand.and.stars")
+                        Label("加载示例课表", systemImage: "wand.and.stars")
                     }
 
                     if appState.calendarAuthState.canReadAndWrite {
@@ -72,11 +72,11 @@ struct TimetableView: View {
                         Button(role: .destructive) {
                             showClearCalendarAlert = true
                         } label: {
-                            Label("清空 FluxPace 日历写入...", systemImage: "calendar.badge.minus")
+                            Label("清空日历日程", systemImage: "calendar.badge.minus")
                         }
                     }
                 } label: {
-                    Label("更多课程操作", systemImage: "ellipsis.circle")
+                    Label("更多", systemImage: "ellipsis.circle")
                 }
             }
         }
@@ -96,13 +96,13 @@ struct TimetableView: View {
                 appState.upsertCourseSlot(updated)
             }
         }
-        .alert("确认清空 FluxPace 写入的系统日历日程？", isPresented: $showClearCalendarAlert) {
+        .alert("清空 FluxPace 写入的日历日程？", isPresented: $showClearCalendarAlert) {
             Button("取消", role: .cancel) {}
-            Button("确认清空", role: .destructive) {
+            Button("清空日程", role: .destructive) {
                 appState.clearAllCalendarWrites()
             }
         } message: {
-            Text("将仅删除由 FluxPace 写入系统日历的任务块与课表事件，其他个人日程不受影响。")
+            Text("只删除 FluxPace 同步的任务和课表日程，不会影响你的其他日历。删除后可通过「重排剩余任务」重新写入。")
         }
     }
 
@@ -113,20 +113,20 @@ struct TimetableView: View {
                     Image(systemName: "calendar.badge.clock")
                         .font(.system(size: 44))
                         .foregroundStyle(.secondary)
-                    Text("尚未导入每周课表")
+                    Text("还没有课表")
                         .font(.title3.weight(.semibold))
-                    Text("点击右上角「教务系统抓取」登录你的教务平台自动识别课表，或粘贴课表截图由 AI 提取。晚自习与自习课会自动标为可写作业时段。")
+                    Text("导入后会自动避开正式课程，并将晚自习、自习课纳入可写作业时段")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 460)
                     FluxGlassGroup(spacing: 10) {
                         HStack(spacing: 10) {
-                            Button("登录教务系统抓取") { showWebSheet = true }
+                            Button("从教务导入") { showWebSheet = true }
                                 .fluxGlassButton(prominent: true)
-                            Button("粘贴/截图 AI 识别") { showPasteSheet = true }
+                            Button("粘贴或截图导入") { showPasteSheet = true }
                                 .fluxGlassButton(prominent: false)
-                            Button("加载示例课表（含晚自习）") { appState.loadSampleTimetableData() }
+                            Button("加载示例课表") { appState.loadSampleTimetableData() }
                                 .fluxGlassButton(prominent: false)
                         }
                     }
@@ -139,7 +139,7 @@ struct TimetableView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
-                            Text("已导入 \(regularCount) 节正式课 · \(studyCount) 节自习/晚自习（自动纳入可写作业时段）")
+                            Text("共 \(regularCount) 节正式课 · \(studyCount) 节自习")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -289,7 +289,7 @@ private struct StudyWindowsEditorView: View {
                     Spacer()
                     FluxGlassGroup(spacing: 8) {
                         HStack(spacing: 8) {
-                            Button("添加晚自习 (19:00–21:30)") {
+                            Button("加晚自习时段") {
                                 windows.append(StudyWindow(
                                     label: "晚自习专注",
                                     weekdays: [1, 2, 3, 4, 5],
@@ -319,7 +319,7 @@ private struct StudyWindowsEditorView: View {
                             .fluxGlassButton(prominent: false)
                             .controlSize(.small)
 
-                            Button("应用并立即重排") {
+                            Button("应用并重排") {
                                 applyChanges()
                             }
                             .fluxGlassButton(prominent: true)
@@ -451,7 +451,7 @@ private struct TimetablePasteExtractSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("粘贴课表文本或截图，AI 自动识别课程与晚自习", systemImage: "sparkles")
+                Label("粘贴或截图导入课表", systemImage: "sparkles")
                     .font(.headline)
                 Spacer()
                 Button("粘贴剪贴板") { pasteClipboard() }
@@ -514,18 +514,22 @@ private struct TimetablePasteExtractSheet: View {
             }
 
             HStack {
+                if appState.isSyncingTimetable {
+                    ProgressView().controlSize(.small)
+                    Text("正在识别…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("取消") { dismiss() }
                 if drafts.isEmpty {
-                    Button {
+                    Button("识别课表") {
                         Task { await runExtract() }
-                    } label: {
-                        if appState.isSyncingTimetable { ProgressView().controlSize(.small) } else { Text("AI 识别课表") }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled((textInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageData == nil) || appState.isSyncingTimetable)
                 } else {
-                    Button("导入选中课程并重排") {
+                    Button("导入课表") {
                         appState.replaceTimetable(drafts.filter(\.isSelected).map(\.slot))
                         dismiss()
                     }

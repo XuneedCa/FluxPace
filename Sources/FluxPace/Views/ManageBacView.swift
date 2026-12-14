@@ -20,7 +20,6 @@ struct ManageBacView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        statusSummaryRow
                         kpiStrip
                         filterBar
 
@@ -51,7 +50,7 @@ struct ManageBacView: View {
                 Button {
                     showWebLoginSheet = true
                 } label: {
-                    Label("网页登录 AI 抓取", systemImage: "globe")
+                    Label("从网页导入", systemImage: "globe")
                 }
 
                 Button {
@@ -60,7 +59,7 @@ struct ManageBacView: View {
                     if appState.isSyncingManageBac {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("立即同步", systemImage: "arrow.clockwise")
+                        Label("同步", systemImage: "arrow.clockwise")
                     }
                 }
                 .disabled(appState.isSyncingManageBac)
@@ -69,20 +68,20 @@ struct ManageBacView: View {
                     Button {
                         showPasteExtractSheet = true
                     } label: {
-                        Label("粘贴网页 / 截图 AI 提取", systemImage: "sparkles.rectangle.stack")
+                        Label("粘贴或截图导入", systemImage: "sparkles.rectangle.stack")
                     }
 
                     Button {
                         icsInput = appState.preferences.manageBacICSURL
                         showICSEditor = true
                     } label: {
-                        Label("绑定 iCal 订阅链接", systemImage: "link")
+                        Label("绑定 iCal 链接", systemImage: "link")
                     }
 
                     Button {
                         importLocalICS()
                     } label: {
-                        Label("导入本地 .ics 文件", systemImage: "square.and.arrow.down")
+                        Label("导入本地 .ics", systemImage: "square.and.arrow.down")
                     }
 
                     Divider()
@@ -90,10 +89,10 @@ struct ManageBacView: View {
                     Button {
                         appState.loadSampleManageBacData()
                     } label: {
-                        Label("加载 IB 示例 DDL", systemImage: "wand.and.stars")
+                        Label("加载示例数据", systemImage: "wand.and.stars")
                     }
                 } label: {
-                    Label("更多导入方式", systemImage: "ellipsis.circle")
+                    Label("更多导入", systemImage: "ellipsis.circle")
                 }
             }
         }
@@ -113,25 +112,6 @@ struct ManageBacView: View {
 
     // MARK: - Header & Controls
 
-    private var statusSummaryRow: some View {
-        HStack(spacing: 10) {
-            Text("Exam / Quiz 自动考前多天分散复习；Project / Essay / Lab Report / Presentation 强制按天分散拆解。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            if !appState.preferences.manageBacICSURL.isEmpty {
-                Label("已绑定 iCal 自动同步", systemImage: "checkmark.circle.fill")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.green)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.green.opacity(0.12), in: Capsule())
-            }
-        }
-    }
-
     private var kpiStrip: some View {
         let items = appState.upcomingManageBacItems
         let examCount = items.filter { $0.workType == .examOrQuiz }.count
@@ -142,9 +122,18 @@ struct ManageBacView: View {
             kpiPill(title: "未来 DDL", value: "\(items.count) 项", tint: .blue)
             kpiPill(title: "考试/测验", value: "\(examCount) 场", tint: .orange)
             kpiPill(title: "长周期大作业", value: "\(majorCount) 项", tint: .purple)
-            kpiPill(title: "已拆解学习块", value: "\(plannedBlocks) 块", tint: .green)
+            kpiPill(title: "任务块", value: "\(plannedBlocks) 块", tint: .green)
 
             Spacer()
+
+            if !appState.preferences.manageBacICSURL.isEmpty {
+                Label("已绑定 iCal", systemImage: "checkmark.circle.fill")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.green.opacity(0.12), in: Capsule())
+            }
 
             if let lastSync = appState.preferences.manageBacLastSyncAt {
                 Text("上次同步：\(FlowFormatters.shortDateTime.string(from: lastSync))")
@@ -153,7 +142,7 @@ struct ManageBacView: View {
             }
 
             if items.contains(where: { !$0.isPlanned && $0.workType != .generalEvent }) {
-                Button("一键全部规划") {
+                Button("全部生成计划") {
                     appState.planAllUnplannedManageBacItems()
                 }
                 .fluxGlassButton(prominent: true)
@@ -228,7 +217,7 @@ struct ManageBacView: View {
     private var filteredScoresDisclosure: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("已自动滤除 \(filteredNonTaskItems.count) 项非任务评分（如 Class Performance / 平时分）", systemImage: "line.3.horizontal.decrease.circle")
+                Label("已忽略 \(filteredNonTaskItems.count) 项非作业评分（如 Class Performance）", systemImage: "line.3.horizontal.decrease.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -269,32 +258,32 @@ struct ManageBacView: View {
             Image(systemName: "graduationcap.circle")
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
-            Text("尚未拉取 ManageBac 截止日期")
+            Text("还没有 ManageBac DDL")
                 .font(.title3.weight(.semibold))
-            Text("点击上方「网页登录抓取」直接登录学校 ManageBac 自动提取订阅或任务，或粘贴你的 ManageBac Calendar iCal (.ics / webcal://) 链接。")
+            Text("登录学校 ManageBac 或粘贴内容，自动导入作业与考试")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 480)
+                .frame(maxWidth: 460)
             FluxGlassGroup(spacing: 10) {
                 HStack(spacing: 10) {
-                    Button("网页登录 AI 抓取") {
+                    Button("从网页导入") {
                         showWebLoginSheet = true
                     }
                     .fluxGlassButton(prominent: true)
 
-                    Button("粘贴网页/截图 AI 提取") {
+                    Button("粘贴或截图导入") {
                         showPasteExtractSheet = true
                     }
                     .fluxGlassButton(prominent: false)
 
-                    Button("绑定 iCal 订阅链接") {
+                    Button("绑定 iCal 链接") {
                         icsInput = appState.preferences.manageBacICSURL
                         showICSEditor = true
                     }
                     .fluxGlassButton(prominent: false)
 
-                    Button("加载 IB 示例体验分散排期") {
+                    Button("加载示例数据") {
                         appState.loadSampleManageBacData()
                     }
                     .fluxGlassButton(prominent: false)
@@ -307,10 +296,10 @@ struct ManageBacView: View {
 
     private var icsEditorSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("配置 ManageBac iCal (.ics) 订阅链接")
+            Text("绑定 ManageBac iCal 链接")
                 .font(.headline)
 
-            Text("在 ManageBac 网页端打开 Calendar → Subscribe to Calendar，复制 `webcal://` 或 `https://...ics` 链接粘贴到下方。配置后 FluxPace 会在启动和后台自动拉取最新 DDL。")
+            Text("在 ManageBac 打开 Calendar > Subscribe to Calendar，复制 webcal:// 或 .ics 链接粘贴到下方。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -320,7 +309,7 @@ struct ManageBacView: View {
             HStack {
                 Spacer()
                 Button("取消") { showICSEditor = false }
-                Button("保存并立即同步") {
+                Button("保存并同步") {
                     var prefs = appState.preferences
                     prefs.manageBacICSURL = icsInput.trimmingCharacters(in: .whitespacesAndNewlines)
                     appState.updatePreferences(prefs)
@@ -389,7 +378,7 @@ private struct ManageBacItemCard: View {
                 Spacer()
 
                 if item.workType != .generalEvent {
-                    Button(item.isPlanned ? "重新分散排期" : "生成跨天计划") {
+                    Button(item.isPlanned ? "重新规划" : "生成计划") {
                         appState.planManageBacItem(id: item.id)
                     }
                     .fluxGlassButton(prominent: false)
@@ -419,7 +408,7 @@ private struct ManageBacItemCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     let uniqueDayCount = Set(linkedTasks.compactMap { $0.scheduledStart.map { Calendar.current.startOfDay(for: $0) } }).count
                     let totalMinutes = linkedTasks.map(\.calibratedMinutes).reduce(0, +)
-                    Text("已自动拆解为 \(linkedTasks.count) 个时段（分散在 \(max(1, uniqueDayCount)) 个不同日期 · 合计 \(totalMinutes)m）")
+                    Text("已拆分为 \(linkedTasks.count) 个任务块（分散在 \(max(1, uniqueDayCount)) 天 · 共 \(totalMinutes)m）")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(item.workType.tintColor)
 
@@ -487,7 +476,7 @@ private struct ManageBacPasteExtractSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("粘贴 ManageBac 网页内容或截图，AI 自动提取 DDL", systemImage: "sparkles")
+                Label("粘贴或截图导入 DDL", systemImage: "sparkles")
                     .font(.headline)
                 Spacer()
                 Button("粘贴剪贴板") { pasteClipboard() }
@@ -498,7 +487,7 @@ private struct ManageBacPasteExtractSheet: View {
                     .controlSize(.small)
             }
 
-            Text("如果在 Safari / Chrome 里已经登录了 ManageBac，只需全选复制 (⌘A ⌘C) 任务页文本或截张图粘贴到这里，AI 会自动识别所有 DDL 并跨天拆解。")
+            Text("在浏览器全选复制 (⌘A ⌘C) 任务页文本，或粘贴页面截图。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -557,20 +546,24 @@ private struct ManageBacPasteExtractSheet: View {
             }
 
             HStack {
+                if isAnalyzing {
+                    ProgressView().controlSize(.small)
+                    Text("正在识别…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("取消") { dismiss() }
                 if drafts.isEmpty {
-                    Button {
+                    Button("识别 DDL") {
                         Task { await runExtract() }
-                    } label: {
-                        if isAnalyzing { ProgressView().controlSize(.small) } else { Text("AI 提取 DDL") }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled((pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageData == nil) || isAnalyzing)
                 } else {
-                    Button("导入选中项并跨天排期") {
+                    Button("导入选中项") {
                         let chosen = drafts.filter(\.isSelected).map(\.item)
-                        appState.mergeManageBacItems(chosen, autoPlan: true, sourceLabel: "ManageBac 粘贴 AI 提取")
+                        appState.mergeManageBacItems(chosen, autoPlan: true, sourceLabel: "ManageBac 粘贴导入")
                         dismiss()
                     }
                     .buttonStyle(.borderedProminent)

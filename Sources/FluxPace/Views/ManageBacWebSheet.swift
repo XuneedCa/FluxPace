@@ -9,7 +9,7 @@ struct ManageBacWebSheet: View {
     @Environment(\.openWindow) private var openWindow
 
     @State private var urlInput: String = ""
-    @State private var statusText: String = "请登录学校 ManageBac（支持 SSO），进入「Tasks & Deadlines」或「Calendar」页面后点击右上角「AI 理解并抓取当前页」。"
+    @State private var statusText: String = "登录后打开作业或日历页，再抓取当前页"
     @State private var isExtracting: Bool = false
     @State private var includeScreenshot: Bool = true
     @State private var webViewController = ManageBacWebController()
@@ -110,14 +110,7 @@ struct ManageBacWebSheet: View {
             Button {
                 Task { await extractFromCurrentPage() }
             } label: {
-                if isExtracting {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("AI 解析中...")
-                    }
-                } else {
-                    Label("AI 理解并抓取当前页", systemImage: "sparkles")
-                }
+                Label("抓取当前页", systemImage: "sparkles")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -132,8 +125,12 @@ struct ManageBacWebSheet: View {
 
     private var statusBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(.secondary)
+            if isExtracting {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(.secondary)
+            }
             Text(statusText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -162,7 +159,7 @@ struct ManageBacWebSheet: View {
                     Spacer()
 
                     if !result.usedAI {
-                        Button("去配置 AI Key") {
+                        Button("配置 API Key") {
                             NSApp.activate(ignoringOtherApps: true)
                             openWindow(id: "settings")
                         }
@@ -183,9 +180,9 @@ struct ManageBacWebSheet: View {
 
             if draftItems.isEmpty {
                 ContentUnavailableView(
-                    "未识别到未来 DDL",
+                    "没找到未来 DDL",
                     systemImage: "doc.text.magnifyingglass",
-                    description: Text("请切换到包含作业列表或日历的 ManageBac 页面，再点击「AI 理解并抓取当前页」。")
+                    description: Text("切换到包含作业列表或日历的页面后重试。")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -236,9 +233,9 @@ struct ManageBacWebSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("导入选中项并跨天排期") {
+                Button("导入选中项") {
                     let chosen = draftItems.filter(\.isSelected).map(\.item)
-                    appState.mergeManageBacItems(chosen, autoPlan: true, sourceLabel: "ManageBac AI 网页理解")
+                    appState.mergeManageBacItems(chosen, autoPlan: true, sourceLabel: "ManageBac 网页导入")
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -297,7 +294,7 @@ struct ManageBacWebSheet: View {
         let pageText = await webViewController.extractFullPageText()
         let screenshotPNG = includeScreenshot ? await webViewController.captureViewportPNG() : nil
 
-        statusText = "正在调用 \(appState.preferences.aiProvider.displayName) 理解当前网页内容..."
+        statusText = "正在识别当前页面…"
         let result = await appState.extractManageBacDDLsWithAI(
             pageText: pageText,
             pageURL: urlInput,

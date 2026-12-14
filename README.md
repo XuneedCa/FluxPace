@@ -5,53 +5,92 @@
 <h1 align="center">FluxPace</h1>
 
 <p align="center">
-  原生 macOS 主窗口 + 菜单栏双形态 AI 任务、ManageBac DDL 规划与自适应防拖延排期 App（Swift / SwiftUI / AppKit / EventKit / WebKit）
+  macOS 原生任务规划、ManageBac DDL 拆解与自适应日程排期应用
 </p>
 
-## 核心功能
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-14.0%2B-0A84FF?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
+  <img src="https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.0" />
+  <img src="https://img.shields.io/badge/Arch-arm64%20%7C%20x86__64-555555?style=flat-square" alt="Apple Silicon and Intel" />
+  <a href="https://github.com/XuneedCa/FluxPace/releases">
+    <img src="https://img.shields.io/badge/Release-v1.4.0-2EA043?style=flat-square" alt="Release v1.4.0" />
+  </a>
+</p>
 
-1. **主窗口 + 菜单栏双驾驶舱**
-   - 启动即打开完整主看板（日程排期、ManageBac DDL、课表与时段、任务池、碎片笔记、自适应洞察），同时常驻顶部菜单栏实时倒计时。
-   - **「今日时间轴」+「多日排期总览」** 双视图，未来 14 天的任务块、课表课程与日历日程一目了然。
+<p align="center">
+  <a href="#核心特性">核心特性</a> ·
+  <a href="#版本说明">版本说明</a> ·
+  <a href="#构建与运行">构建与运行</a> ·
+  <a href="#环境与权限">环境与权限</a> ·
+  <a href="CHANGELOG.md">更新日志</a>
+</p>
 
-2. **ManageBac 自动拉取 DDL & 跨天分散规划**
-   - 支持 **ManageBac iCal (`.ics` / `webcal://`) 订阅自动拉取**、**内置网页登录 + AI 网页内容理解（文本 + 页面截图多模态）**，以及 **粘贴网页/截图提取** 和本地 `.ics` 导入。
-   - **自动滤除评分项**：自动过滤 `Class Performance`、`Participation`、`Attendance`、`课堂表现` 等非任务打分项。
-   - **Exam / Quiz 考试测验**：自动在考试日之前生成多天间隔复习时间块（梳理解题框架 → 专题突破 → 限时模拟 → 错题速览）。
-   - **Project / Essay / Presentation / Lab Report / IA / EE**：自动估算较长总工时，拆分为 3～5 个阶段里程碑，并由排期引擎强制分散到不同日期执行，**绝不把大作业挤到同一天**。
+FluxPace 基于 Swift、SwiftUI、AppKit、EventKit 与 WebKit 构建，提供完整主窗口看板与顶部菜单栏常驻倒计时两种形态，针对 macOS 26 (Tahoe) 适配 Liquid Glass 界面并向下兼容 macOS 14.0+。
 
-3. **教务系统课表 + 自定义作业时段 + 晚自习**
-   - 支持登录教务系统由 AI 自动识别周课表，自动将 **晚自习 / 自习课** 纳入可写作业时间，同时在排期时严格避开正式上课时间。
+## 核心特性
 
-4. **多设备数据共享与 iCloud Drive 同步**
-   - 校内版与对外通用版共用同一份本地数据，并支持在「设置 > 数据与 iCloud」一键开启 iCloud 云盘同步（附带 `ScheduleOverview.md` 手机可读快照）。
+### 主窗口与菜单栏双形态
+- **主看板**：集成今日时间轴、未来 14 天多日排期总览、ManageBac DDL、课表与时段、任务池、笔记及自适应洞察。
+- **菜单栏常驻**：顶部菜单栏实时显示当前专注任务与等宽倒计时，支持快速开始、暂停、完成、延长或推迟重排。
+- **无重叠时间轴**：今日时间轴自动将同时段或视觉相撞的日程卡片拆分到并排多列；晚自习与自习课以背景带及提示条呈现，避免遮挡。
 
-5. **零摩擦全局捕获 (`⌥ Space` / `⌘ N`)**
-   - 随时按全局快捷键呼出悬浮速记窗，支持输入文字、**一键粘贴剪贴板（文字/截图）**、拖入图片。
-   - 内置本地 Vision OCR + 多模态 AI 理解（支持 **Gemini API**、**OpenAI 兼容接口（含常用服务商下拉预设与模型自动拉取）**、**本地 Ollama**，也支持零配置纯离线规则解析）。
-   - **碎片笔记 (MemoDrop)**：自动分类为灵感 / 消费 / 书影音 / 摘录 / 随记，提取标签与金额，并自动导出为带 YAML Frontmatter 的本地 Markdown 文件（可直接指向 Obsidian Vault 收件箱）。
+### ManageBac DDL 与跨天规划
+- **多渠道解析**：支持 ManageBac iCal（`.ics` / `webcal://`）订阅、内置网页登录后的多模态 AI 解析（文本 + 页面截图），以及粘贴网页内容、截图或导入本地 `.ics` 文件。
+- **自动滤除评分项**：自动忽略 `Class Performance`、`Participation`、`Attendance`、`课堂表现` 等非任务打分项。
+- **考试间隔复习**：针对 Exam / Quiz，在考前多天自动生成复习时间块（框架梳理、专题突破、限时模拟、错题速览）。
+- **大作业跨天拆分**：针对 Project / Essay / Presentation / Lab Report / IA / EE 等长周期任务，自动估算总工时并拆分为 3～5 个阶段里程碑，强制分散到不同日期执行。
 
-6. **自适应耗时校准与洞察 (Swift Charts)**
-   - 每次完成任务后记录「原始预估 vs 实际耗时」、任务分类、执行时段与重排次数，采用 **Bayesian 收缩 + EWMA 指数加权** 计算你的分类时间系数与各时段专注效率分。
+### 教务课表与作业时段
+- **课表识别与避让**：支持登录教务系统由 AI 识别周课表，排期时严格避开正式上课时间，并将晚自习与自习课纳入可安排作业的时段。
+- **系统日历联动**：可将排好期的任务块写回 `FluxPace` 专属日历，也支持按需开启课表同步或一键清空由 FluxPace 写入的日历事件。
 
-> 版本更新记录详见 [CHANGELOG.md](CHANGELOG.md)。仓库地址：https://github.com/XuneedCa/FluxPace
+### 全局快捷捕获（`⌥ Space` / `⌘ N`）
+- **多模态速记窗**：通过全局快捷键随时呼出悬浮捕获窗，支持文本输入、粘贴剪贴板文字或截图以及拖入图片。
+- **本地与云端引擎**：内置本地 Vision OCR 与多模态解析，支持 Gemini API、OpenAI 兼容接口（含常用服务商预设与模型拉取）、本地 Ollama，以及无网络配置下的纯离线规则解析。
+- **笔记归档**：支持将笔记自动分类为灵感、消费、书影音、摘录或随记，提取标签与金额，并导出为带 YAML Frontmatter 的本地 Markdown 文件（可指向 Obsidian Vault 收件箱）。
 
-## 快速构建与运行
+### 自适应排期与生态同步
+- **顺势前移重排**：专注任务提前 `≥ 10m` 完成时，根据设定的休息缓冲自动或提示前移后续时间块，同时保持大作业跨天分散约束。
+- **耗时校准与洞察**：每次完成任务后记录原始预估与实际耗时、分类、时段及重排次数，通过 Bayesian 收缩与 EWMA 指数加权计算分类耗时倍率与各时段专注效率分，并以 Swift Charts 展示。
+- **外部双向同步**：支持与 Apple 提醒事项、Obsidian / Markdown 任务清单（`FluxPaceTasks.md`）双向同步完成状态，支持基于 `NSFileCoordinator` 的 iCloud Drive 多端冲突合并同步，并可生成每日节奏简报。
+
+## 版本说明
+
+项目同时维护对外通用版与校内专供版，两者共用同一份本地数据与 iCloud 同步目录：
+
+| 版本 | 产物名称 | Bundle ID | 说明 |
+| --- | --- | --- | --- |
+| 对外通用版 | `FluxPace.app` | `com.fluxpace.app` | 面向通用日程排期、ManageBac 与外部生态同步 |
+| 校内专供版 | `FluxPace-Campus.app` | `com.fluxpace.campus` | 包含教务课表识别与校内晚自习时段联动 |
+
+## 构建与运行
 
 ```bash
-# 运行单元测试
-SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift test --disable-sandbox -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing --filter FluxPaceCoreTests
+# 1. 克隆仓库
+git clone https://github.com/XuneedCa/FluxPace.git
+cd FluxPace
 
-# 构建两个版本（校内专供版 FluxPace-Campus.app + 对外通用版 FluxPace.app）
+# 2. 运行单元测试（35 项核心测试）
+SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
+  swift test --disable-sandbox \
+  -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing \
+  --filter FluxPaceCoreTests
+
+# 3. 打包原生应用（支持 --edition all|public|campus 与 --arch arm64|x86_64|universal）
 bash scripts/build_app.sh --edition all
 
-# 或单独构建校内专供版 / 对外通用版
-bash scripts/build_app.sh --edition campus
-bash scripts/build_app.sh --edition public
-
-# 启动应用
-open build/FluxPace-Campus.app   # 校内专供版
+# 4. 启动应用
 open build/FluxPace.app          # 对外通用版
+open build/FluxPace-Campus.app   # 校内专供版
 ```
 
-> **注**：当前 macOS 27.2 Command Line Tools 下若未安装完整 Xcode.app，构建脚本会自动选用同机附带的 `MacOSX26.5.sdk` 以确保 SwiftUI 正常编译。
+## 环境与权限
+
+- **系统要求**：macOS 14.0 及以上（支持 Apple Silicon 与 Intel Mac）。
+- **构建环境**：Swift 6.0 及以上。若本机仅安装 Command Line Tools 而未安装完整 Xcode，`scripts/build_app.sh` 会自动选用同机附带的 `MacOSX26.5.sdk` 完成编译与图标打包。
+- **系统权限**：首次使用日历或提醒事项同步时，系统会按需请求 `EventKit` 日历与提醒事项访问权限，仅用于读写 `FluxPace` 自管日程与同步列表，不会改动个人其他日历数据。
+
+## 相关文档
+
+- [CHANGELOG.md](CHANGELOG.md) — 版本发布记录
+- [SPEC.md](SPEC.md) — 产品规格与能力规划

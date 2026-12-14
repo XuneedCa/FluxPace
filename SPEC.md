@@ -2,7 +2,7 @@
 
 > Status: Draft (awaiting review)
 > Project Root: `/Users/xujunyuan/Documents/dev/FluxPace`
-> Last Updated: 2026-12-11
+> Last Updated: 2026-12-13
 
 ---
 
@@ -38,7 +38,7 @@
 
 ## Current Shipped Baseline（V1.x 已交付基线）
 
-截至 **v1.3.2（单 Release 双包分发：对外通用版 `public` + 校内专供版 `campus`）**，系统已具备以下完整能力：
+截至 **v1.4.0（单 Release 双包 Universal Binary `arm64 + x86_64` 分发：对外通用版 `public` + 校内专供版 `campus`）**，系统已具备以下完整能力：
 
 1. **主窗口 + 菜单栏双驾驶舱（macOS 26 Tahoe Liquid Glass）**
    - 原生 `NavigationSplitView` 悬浮侧边栏（修复带 `.badge` 的「ManageBac DDL / 课表与时段」行 `.tag(tab)` 外层绑定）、统一融合工具栏（`.windowToolbarStyle(.unified)`）、`FluxGlassGroup` / `fluxGlassSurface` / `fluxGlassButton`（兼容 macOS 14+ 降级及 `accessibilityReduceTransparency`）。
@@ -57,8 +57,9 @@
 5. **AI 引擎多提供方支持 & 自适应耗时学习 (`AdaptiveEstimator`)**
    - 支持 Gemini、OpenAI 兼容接口（内置 OpenAI / DeepSeek / 硅基流动 / 百炼 / OpenRouter / 智谱 / Moonshot / Groq 下拉预设与 `/models` 实时拉取）、本地 Ollama 与纯离线规则解析；Key 安全存放在 macOS Keychain（含沙盒降级兼容）。
    - 基于 **Bayesian 收缩 + EWMA 指数加权** 持续学习按任务分类与全天 5 个时段的真实耗时偏差系数与拖延重排率，并通过 Swift Charts 展示洞察。
-6. **双版本打包与共享/iCloud Drive 同步 (`PersistenceStore`)**
-   - `FluxPace.app`（通用版）与 `FluxPace-Campus.app`（校内版）共用本地目录并无缝迁入旧 `FlowBlock` 数据，支持一键开启 iCloud Drive 同步与 `ScheduleOverview.md` 手机可读快照。
+6. **双版本打包、跨平台核心解耦与外部生态联动 (`PersistenceStore` + `SyncMerger` + `RemindersService`)**
+   - `FluxPace.app`（通用版）与 `FluxPace-Campus.app`（校内版）支持 `arm64` / `x86_64` / `universal` 通用二进制打包，共用本地目录并无缝迁入旧 `FlowBlock` 数据，通过 `NSFileCoordinator` + `SyncMerger`（LWW + 并集）防止 iCloud Drive 并发写入覆盖。
+   - 支持 **提前完成顺势前移重排**（含最小休息缓冲与负偏差耗时学习）、**Apple 提醒事项双向同步**、**Obsidian `FluxPaceTasks.md` `- [x]` 回读同步**、**每日节奏简报** 以及 `.github/workflows/ci.yml` 自动构建测试。
 
 ---
 
@@ -90,6 +91,7 @@
 - **`lms-connectors`（通用学业与教务平台适配器）**：
   - 将抓取与解析抽象为统一 `AcademicConnector` 协议，在 ManageBac 之外扩展 **Canvas、Google Classroom、Blackboard、Moodle**，并完善教务课表的 **单双周自动轮换、调休/假期日历覆盖** 与网页端提交状态自动核销（网页已提交则自动标记本地完成）。
 - **`adaptive-scheduler-v2`（排期与交互引擎 V2）**：
+  - **提前完成顺势前移重排（Early-Finish Pull-Forward）**：当任务提前结束并腾出当前时间块剩余窗口时，支持温和提示一键前移（或按偏好自动前移）后续待办，以当前时刻 + 可选喘息缓冲（如 5～10 分钟休息）为起点把后续兼容任务拉入空闲窗口并同步更新 EventKit；同时严格遵守大作业 `mustSpreadAcrossDistinctDays` 约束（不把同一大作业的多个阶段强行挤进同一天），并将负偏差真实耗时纳入自适应校准以逐步收紧高估系数。
   - 支持在「今日时间轴」画布上直接 **拖拽调整时间块起止与跨天改期**（拖动即锁定人工偏好时段）。
   - 引入 **任务前置依赖**（如 `完成实验数据处理 → 撰写 Lab Report 结论`）、按 **星期×科目** 细化的自适应估算模型、**macOS Focus Mode（专注模式）自动联动开启免打扰**，以及可配置的 **番茄钟休息/起身提醒节律**。
 
@@ -248,13 +250,14 @@ FluxGlassGroup(spacing: 6) {
 ## Testing Strategy
 
 - **测试框架**：仅使用 Apple `Testing.framework`（`import Testing`, `@Suite`, `@Test`, `#expect`）；**禁止导入 `XCTest`**，因为本机仅安装了 Swift Command Line Tools。
-- **现有基线（6 个 Suite · 29 项测试）**：
+- **现有基线（7 个 Suite · 35 项测试）**：
   - `SchedulingEngineTests`：空闲时段计算、正式课与日历避让、晚自习纳入、进行中任务保护、满负荷顺延次日。
   - `AcademicPlannerAndManageBacTests`：Exam 考前间隔复习、大作业跨天强分散、AI JSON 提取（含 markdown fenced block）与本地回退提取、旧版 JSON 兼容解码。
   - `AdaptiveEstimatorTests`：EWMA 时间权重、Bayesian 收缩防单次离群点抖动、极端值截断、零样本基线。
   - `CaptureAndPersistenceTests`：离线规则分类、消费/任务识别、Markdown Frontmatter 导出、JSON 持久化往返。
   - `TimetableAndFilteringTests`：`Class Performance` / 平时分三层过滤、OpenAI 域名预设匹配、课表 JSON 解析与晚自习自动标绿。
   - `TimelineLayoutEngineTests`：连续不重叠、两路/三路部分及完全重叠、独立簇列数计算。
+  - `V14FeaturesTests`：提前完成顺势前移与休息缓冲、LWW 同步冲突合并、`NSFileCoordinator` 合并读写、Markdown `- [x]` 回读、每日简报聚合及旧版 JSON 兼容解码。
 - **V2+ 新增要求**：
   - 所有新建 Engine、Parser、Sync 冲突合并逻辑、LMS 适配器必须配套 100% 离线确定性单测（注入固定 `Date` / `Calendar` 和临时 `URL` 目录，**绝不读写用户真实 HOME 或 iCloud Drive 目录**）。
   - UI 与平台交互修改后，必须额外验证 Release 构建通过 `vtool` (`sdk 26.5`)、`plutil -lint` 与 `codesign --verify --deep --strict`。
@@ -285,8 +288,8 @@ FluxGlassGroup(spacing: 6) {
 ## Success Criteria（可测试验收标准）
 
 ### V1.x 基线验收（当前已达标基线，后续版本不得回退）
-- [x] `FluxPaceCoreTests` 全部单元测试通过率 **100%**（当前 29/29），执行耗时 `< 1s`。
-- [x] 双版本打包（`FluxPace.app` & `FluxPace-Campus.app`）退出码为 0，`plutil -lint` 为 `OK`，`vtool -show-build` 输出 `minos 14.0` 与 `sdk 26.5`，`codesign --verify --deep --strict` 零错误。
+- [x] `FluxPaceCoreTests` 全部单元测试通过率 **100%**（当前 35/35），执行耗时 `< 1s`。
+- [x] 双版本打包（`FluxPace.app` & `FluxPace-Campus.app`）支持 Universal (`x86_64 + arm64`)，`plutil -lint` 为 `OK`，`vtool -show-build` 输出 `minos 14.0` 与 `sdk 26.5`，`codesign --verify --deep --strict` 零错误。
 - [x] 菜单栏模板图标（`MenuBarIcon.png`）边角透明像素 `alpha == 0.0`、图形核心区 `alpha == 1.0`，主图标四角完全透明。
 - [x] `TodayTimelineView` 中任何两个同日、同时段或相邻短时卡片 **矩形相交面积为 0**，`晚自习` 不遮挡已排作业块。
 - [x] 所有长周期大作业（Project / Essay / Presentation / Lab Report）在可用日期充足时，各阶段时间块分布于 **互不相同的自然日**。
@@ -295,7 +298,7 @@ FluxGlassGroup(spacing: 6) {
 - [ ] **V2.0 Intel Mac 兼容**：`build_app.sh` 可无报错编译 `x86_64` 或 `universal`（`arm64 + x86_64`）双版本 `.app`，`lipo -info` 校验包含 `x86_64`、`codesign --verify --deep --strict` 全通过，且在 `arch -x86_64`（Rosetta 2）与 Intel Mac（macOS 14–15）冒烟启动及核心界面交互零缺失符号崩溃。
 - [ ] **V2.0 跨端与同步**：`FluxPaceCore` 在无 `AppKit` 的 iOS Simulator 目标下编译与全部核心单测 **100% 通过**；Mac 与 iOS 两端修改任务状态在 iCloud 联网条件下同步收敛延迟 `< 10s`（iCloud Drive）或 `< 3s`（CloudKit），且并发编辑同一任务不丢记录、不产生重复日程。
 - [ ] **V2.1 零摩擦语音与剪贴板/文件整理**：语音捕获端到端「停止录音 → AI 解析入库」耗时 `< 4s`（离线本地规则/端侧模型 `< 1.5s`）；剪贴板历史关键词检索响应 `< 100ms`；拖拽截图/PDF 归档重命名 100% 在用户确认后落盘并保留撤销/还原能力。
-- [ ] **V2.2 通用学业与排期 V2**：至少新增 2 种主流 LMS（如 Canvas + Google Classroom / 通用网页/ICS 适配器）端到端解析测试通过；在时间轴直接拖拽卡片调块后，100% 自动同步写入 EventKit 且不触发与相邻任务的自我重叠；单双周课表切换测试 100% 匹配 ISO 周奇偶。
+- [ ] **V2.2 通用学业与排期 V2**：至少新增 2 种主流 LMS（如 Canvas + Google Classroom / 通用网页/ICS 适配器）端到端解析测试通过；提前完成当前任务后可正确释放剩余窗口并前移后续任务（不违反大作业跨天分散约束且同步更新 EventKit）；在时间轴直接拖拽卡片调块后，100% 自动同步写入 EventKit 且不触发与相邻任务的自我重叠；单双周课表切换测试 100% 匹配 ISO 周奇偶。
 - [ ] **V3.0 端侧 AI 与工程化分发**：支持 Apple Silicon macOS 26+ 零 API Key 运行端侧文本/OCR 任务拆解；DMG + 公证检查通过 `spctl --assess`；CI workflow 在 PR 时自动执行 `swift test` 与双版本编译校验。
 
 ---

@@ -96,8 +96,11 @@ struct SettingsView: View {
             }
 
             if draftPrefs.aiProvider.requiresAPIKey {
-                SecureField("API Key（安全保存在系统钥匙串）", text: $apiKeyInput)
+                SecureField("API Key", text: $apiKeyInput)
                     .textFieldStyle(.roundedBorder)
+                Text("保存在系统钥匙串")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
 
             if draftPrefs.aiProvider != .offlineOnly {
@@ -122,7 +125,7 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(appState.isFetchingModels)
-                    .help("自动拉取当前接口与 Key 可用的全部模型列表")
+                    .help("拉取当前接口可用的模型列表")
                 }
 
                 if useCustomModelInput {
@@ -210,6 +213,8 @@ struct SettingsView: View {
                 Toggle("排期自动避开课表正式课程（含课间 \(draftPrefs.classBufferMinutes)m 缓冲）", isOn: $draftPrefs.avoidTimetableClasses)
                 Toggle("自动将课表中的「晚自习 / 自习课」纳入可作业时间", isOn: $draftPrefs.includeStudyPeriodClasses)
                 Stepper("任务块间缓冲：\(draftPrefs.bufferMinutes) 分钟", value: $draftPrefs.bufferMinutes, in: 0...30, step: 5)
+                Toggle("提前完成时自动前移后续任务", isOn: $draftPrefs.autoPullForwardOnEarlyFinish)
+                Stepper("提前完成后休息缓冲：\(draftPrefs.earlyFinishRestBufferMinutes) 分钟", value: $draftPrefs.earlyFinishRestBufferMinutes, in: 0...30, step: 5)
             }
 
             Section("macOS 原生系统日历联动 (EventKit)") {
@@ -239,7 +244,7 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder)
 
                 HStack {
-                    Button("一键清空 FluxPace 写入的日历日程", role: .destructive) {
+                    Button("清空日历日程", role: .destructive) {
                         showClearCalendarAlert = true
                     }
                     .buttonBorderShape(.capsule)
@@ -248,14 +253,37 @@ struct SettingsView: View {
 
                     Spacer()
                 }
-                .alert("确认清空 FluxPace 写入的系统日历日程？", isPresented: $showClearCalendarAlert) {
+                .alert("清空 FluxPace 写入的日历日程？", isPresented: $showClearCalendarAlert) {
                     Button("取消", role: .cancel) {}
-                    Button("确认清空", role: .destructive) {
+                    Button("清空日程", role: .destructive) {
                         appState.clearAllCalendarWrites()
                     }
                 } message: {
-                    Text("将仅删除由 FluxPace 写入系统日历的任务块和课表事件，你在其他日历中的个人日程不会受影响。")
+                    Text("只删除 FluxPace 同步的任务和课表日程，不会影响你的其他日历。删除后可通过「重排剩余任务」重新写入。")
                 }
+            }
+
+            Section("Apple 提醒事项双向同步 (EventKit)") {
+                HStack {
+                    Text("权限状态：\(appState.remindersAuthState.displayName)")
+                        .font(.caption)
+                    Spacer()
+                    if !appState.remindersAuthState.canReadAndWrite {
+                        Button("请求提醒权限") {
+                            Task { await appState.requestRemindersPermission() }
+                        }
+                        .controlSize(.small)
+                    } else {
+                        Button("立即双向同步") {
+                            saveDraft()
+                            Task { await appState.syncRemindersBidirectional(silent: false) }
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                Toggle("启用 Apple 提醒事项双向同步", isOn: $draftPrefs.remindersSyncEnabled)
+                TextField("提醒事项列表名称", text: $draftPrefs.remindersListName)
+                    .textFieldStyle(.roundedBorder)
             }
 
             Section("ManageBac 与教务系统") {
@@ -266,7 +294,7 @@ struct SettingsView: View {
                 TextField("ManageBac iCal (.ics / webcal://) 订阅链接", text: $draftPrefs.manageBacICSURL)
                     .textFieldStyle(.roundedBorder)
                 Toggle("启动及后台定时自动拉取 ManageBac DDL", isOn: $draftPrefs.manageBacAutoSyncEnabled)
-                Toggle("自动过滤 Class Performance / 平时表现等非任务评分项", isOn: $draftPrefs.filterNonTaskScores)
+                Toggle("自动忽略 Class Performance 等非作业评分", isOn: $draftPrefs.filterNonTaskScores)
 
                 if AppFlavor.edition == .campus {
                     Button("恢复校内默认域名") {
@@ -306,7 +334,7 @@ struct SettingsView: View {
             Toggle("捕获任务后默认自动排期", isOn: $draftPrefs.autoScheduleOnCapture)
                 .onChange(of: draftPrefs.autoScheduleOnCapture) { _, _ in saveDraft() }
 
-            Toggle("到点提醒通知（仅 .app 包启用）", isOn: $draftPrefs.notificationsEnabled)
+            Toggle("到点提醒通知", isOn: $draftPrefs.notificationsEnabled)
                 .onChange(of: draftPrefs.notificationsEnabled) { _, newValue in
                     saveDraft()
                     if newValue {
@@ -321,9 +349,21 @@ struct SettingsView: View {
                     chooseNotesFolder()
                 }
             }
-            Text("可直接选定你的 Obsidian Vault 收件箱目录，实现碎片灵感自动入库。")
+            Text("可直接选定你的 Obsidian Vault 收件箱目录，实现笔记自动归档。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+
+            Toggle("同步任务到 FluxPaceTasks.md（支持 Obsidian 打勾回读）", isOn: $draftPrefs.markdownTaskSyncEnabled)
+                .onChange(of: draftPrefs.markdownTaskSyncEnabled) { _, _ in saveDraft() }
+
+            HStack {
+                Button("立即同步 Markdown 任务状态") {
+                    saveDraft()
+                    appState.syncMarkdownTasks(silent: false)
+                }
+                .controlSize(.small)
+                Spacer()
+            }
         }
         .formStyle(.grouped)
     }
@@ -339,7 +379,7 @@ struct SettingsView: View {
 
                     HStack {
                         Toggle(
-                            "开启 iCloud Drive 同步（Mac 与 iPhone 文件/后续移动端共用）",
+                            "开启 iCloud Drive 同步",
                             isOn: Binding(
                                 get: { appState.isICloudSyncEnabled },
                                 set: { appState.toggleICloudSync($0) }
@@ -350,8 +390,8 @@ struct SettingsView: View {
 
                     Text(
                         PersistenceStore.isICloudDriveAvailable
-                            ? "iCloud Drive 可用：校内版与对外版默认共用同一份本地数据；开启同步后数据会实时保存在 iCloud 云盘 `FluxPace` 目录，并自动生成 `ScheduleOverview.md` 供手机随时查看。"
-                            : "未检测到本机 iCloud Drive（请确认系统设置已登录 Apple ID 并开启 iCloud 云盘）。当前使用本机共享目录。"
+                            ? "多台 Mac 共用同一份数据，并生成 ScheduleOverview.md 供随时查看。"
+                            : "未检测到 iCloud Drive，请确认已登录 Apple ID 并开启 iCloud 云盘，当前使用本机目录。"
                     )
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -383,30 +423,30 @@ struct SettingsView: View {
                         .font(.subheadline.weight(.semibold))
 
                     HStack(spacing: 10) {
-                        Button("加载体验示例数据") {
+                        Button("加载示例数据") {
                             appState.loadSampleDemoData()
                         }
                         .fluxGlassButton(prominent: false)
 
-                        Button("加载示例课表（含晚自习）") {
+                        Button("加载示例课表") {
                             appState.loadSampleTimetableData()
                         }
                         .fluxGlassButton(prominent: false)
                     }
                     .controlSize(.small)
 
-                    Button("重置自适应时间校准历史", role: .destructive) {
+                    Button("重置时间校准记录", role: .destructive) {
                         showResetAlert = true
                     }
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
-                    .alert("确认重置校准历史？", isPresented: $showResetAlert) {
+                    .alert("重置时间校准记录？", isPresented: $showResetAlert) {
                         Button("取消", role: .cancel) {}
-                        Button("确认重置", role: .destructive) {
+                        Button("重置记录", role: .destructive) {
                             appState.resetAllCalibration()
                         }
                     } message: {
-                        Text("将清空已完成耗时样本，校准系数将恢复为初始 1.0×，现有任务与笔记保留不变。")
+                        Text("会清空所有已完成任务的耗时记录，耗时倍率恢复为 1.0×，且无法撤销。任务和笔记不受影响。")
                     }
                 }
                 .padding(14)

@@ -52,8 +52,71 @@ public struct SchedulePlanResult: Sendable, Hashable {
     }
 }
 
+public struct EarlyFinishEvaluation: Sendable, Hashable {
+    public let savedMinutes: Int
+    public let suggestedAnchor: Date
+    public let eligibleTaskCount: Int
+    public let nextTaskTitle: String?
+
+    public init(
+        savedMinutes: Int,
+        suggestedAnchor: Date,
+        eligibleTaskCount: Int,
+        nextTaskTitle: String?
+    ) {
+        self.savedMinutes = savedMinutes
+        self.suggestedAnchor = suggestedAnchor
+        self.eligibleTaskCount = eligibleTaskCount
+        self.nextTaskTitle = nextTaskTitle
+    }
+}
+
 /// Pure, deterministic time-block scheduling engine.
 public enum SchedulingEngine {
+
+    public static func evaluateEarlyFinish(
+        completedTask: FlowTask,
+        now: Date,
+        remainingTasks: [FlowTask],
+        restBufferMinutes: Int = 5
+    ) -> EarlyFinishEvaluation? {
+        let savedMinutes: Int
+        if let scheduledEnd = completedTask.scheduledEnd, scheduledEnd > now {
+            savedMinutes = Int(scheduledEnd.timeIntervalSince(now) / 60.0)
+        } else if completedTask.actualFocusedSeconds >= 60 {
+            let focusedMin = Int((Double(completedTask.actualFocusedSeconds) / 60.0).rounded())
+            savedMinutes = max(0, completedTask.calibratedMinutes - focusedMin)
+        } else {
+            savedMinutes = 0
+        }
+
+        guard savedMinutes >= 10 else { return nil }
+
+        let safeBuffer = max(0, min(30, restBufferMinutes))
+        let suggestedAnchor = now.addingTimeInterval(TimeInterval(safeBuffer * 60))
+
+        let eligible = remainingTasks
+            .filter { task in
+                guard task.id != completedTask.id else { return false }
+                guard task.status == .inbox || task.status == .scheduled else { return false }
+                if let scheduledStart = task.scheduledStart {
+                    return scheduledStart > suggestedAnchor.addingTimeInterval(300)
+                }
+                return true
+            }
+            .sorted { lhs, rhs in
+                (lhs.scheduledStart ?? .distantFuture) < (rhs.scheduledStart ?? .distantFuture)
+            }
+
+        guard !eligible.isEmpty else { return nil }
+
+        return EarlyFinishEvaluation(
+            savedMinutes: savedMinutes,
+            suggestedAnchor: suggestedAnchor,
+            eligibleTaskCount: eligible.count,
+            nextTaskTitle: eligible.first?.title
+        )
+    }
 
     public static func computeFreeSlots(
         from startDate: Date,
