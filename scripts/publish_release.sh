@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VER="${1:-1.4.0}"
+VER="${1:-1.5.0}"
 ARCH="${2:-universal}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -73,11 +73,69 @@ for app_name in "FluxPace" "FluxPace-Campus"; do
 done
 cp -f "$PUBLIC_ZIP" "$CAMPUS_ZIP" "$PUBLIC_DMG" "$CAMPUS_DMG" "$ROOT_DIR/build/"
 
-echo "==> 5/5 Committing, tagging, and pushing to GitHub (XuneedCa/FluxPace)..."
+echo "==> 5/5 Committing, tagging, archiving public source (.tar.gz & .zip), and pushing to GitHub (XuneedCa/FluxPace)..."
 if [[ -n "$(git status --porcelain)" ]]; then
   git add -A
-  git commit -m "release: v${VER} Universal Binary, DMG installer, early-finish reschedule, Reminders/Markdown sync & UX copy"
+  git commit -m "release: v${VER} Reminders multi-list fix, onboarding, DeepSeek setup, GitHub auto-updater & <=20m study filter"
 fi
+
+SOURCE_ROOT_NAME="FluxPace-v${VER}-public-source"
+SOURCE_STAGE="$STAGE_OUT/source-stage"
+SOURCE_DIR="$SOURCE_STAGE/$SOURCE_ROOT_NAME"
+rm -rf "$SOURCE_STAGE"
+mkdir -p "$SOURCE_DIR"
+git archive --format=tar HEAD | tar -x -C "$SOURCE_DIR"
+
+# Sanitize staged source copy so it ships public edition only (zero campus-specific defaults).
+cat > "$SOURCE_DIR/Sources/FluxPaceCore/Models/AppFlavor.swift" << 'EOF'
+import Foundation
+
+public enum AppEdition: String, Sendable {
+    case campus
+    case publicRelease
+}
+
+public enum AppFlavor {
+    public static let edition: AppEdition = .publicRelease
+    public static let displayName: String = "FluxPace"
+    public static let defaultManageBacSchoolURL: String = ""
+    public static let defaultAcademicPortalURL: String = ""
+}
+EOF
+
+python3 - "$SOURCE_DIR" << 'PY'
+import os
+import sys
+
+root = sys.argv[1]
+build_script = os.path.join(root, "scripts", "build_app.sh")
+with open(build_script, "r", encoding="utf-8") as f:
+    text = f.read()
+text = text.replace('EDITION="all"', 'EDITION="public"', 1)
+with open(build_script, "w", encoding="utf-8") as f:
+    f.write(text)
+
+changelog = os.path.join(root, "CHANGELOG.md")
+if os.path.exists(changelog):
+    with open(changelog, "r", encoding="utf-8") as f:
+        cl = f.read()
+    cl = cl.replace("`https://sdgj.managebac.cn`", "校内默认 ManageBac 地址")
+    cl = cl.replace("`https://student.hyqzedu.com/`", "校内默认教务系统地址")
+    with open(changelog, "w", encoding="utf-8") as f:
+        f.write(cl)
+PY
+
+if grep -rnE "sdgj|hyqzedu" "$SOURCE_DIR"; then
+  echo "Error: campus-specific domain leaked into public source archive staging!" >&2
+  exit 1
+fi
+
+SOURCE_TARBALL="$STAGE_OUT/FluxPace-v${VER}-public-source.tar.gz"
+SOURCE_ZIP="$STAGE_OUT/FluxPace-v${VER}-public-source.zip"
+rm -f "$SOURCE_TARBALL" "$SOURCE_ZIP"
+tar -czf "$SOURCE_TARBALL" -C "$SOURCE_STAGE" "$SOURCE_ROOT_NAME"
+(cd "$SOURCE_STAGE" && zip -rq "$SOURCE_ZIP" "$SOURCE_ROOT_NAME")
+cp -f "$SOURCE_TARBALL" "$SOURCE_ZIP" "$ROOT_DIR/build/"
 
 RELEASE_TAG="v${VER}"
 git tag -f -a "$RELEASE_TAG" -m "FluxPace $RELEASE_TAG"
@@ -87,7 +145,7 @@ git -c "http.extraHeader=Authorization: Basic ${AUTH_B64}" push origin main
 git -c "http.extraHeader=Authorization: Basic ${AUTH_B64}" push --force origin "refs/tags/${RELEASE_TAG}"
 
 echo "==> Publishing GitHub Release ($RELEASE_TAG)..."
-export GH_TOKEN VER RELEASE_TAG PUBLIC_ZIP CAMPUS_ZIP PUBLIC_DMG CAMPUS_DMG
+export GH_TOKEN VER RELEASE_TAG PUBLIC_ZIP CAMPUS_ZIP PUBLIC_DMG CAMPUS_DMG SOURCE_TARBALL SOURCE_ZIP
 python3 - <<'PY'
 import json
 import os
@@ -114,6 +172,8 @@ asset_paths = [
     os.environ["CAMPUS_DMG"],
     os.environ["PUBLIC_ZIP"],
     os.environ["CAMPUS_ZIP"],
+    os.environ["SOURCE_TARBALL"],
+    os.environ["SOURCE_ZIP"],
 ]
 
 headers = {
@@ -171,10 +231,15 @@ for asset_path in asset_paths:
 
     upload_base = rel["upload_url"].split("{")[0]
     upload_url = f"{upload_base}?name={urllib.parse.quote(asset_name)}"
-    ctype = "application/x-apple-diskimage" if asset_name.endswith(".dmg") else "application/zip"
+    if asset_name.endswith(".dmg"):
+        ctype = "application/x-apple-diskimage"
+    elif asset_name.endswith(".tar.gz"):
+        ctype = "application/gzip"
+    else:
+        ctype = "application/zip"
     with open(asset_path, "rb") as af:
         asset = request_json(upload_url, method="POST", data=af.read(), content_type=ctype)
     print(f"Uploaded {asset_name} -> {asset.get('browser_download_url')}")
 PY
 
-echo "==> Done! Published $RELEASE_TAG with public & campus DMG & zip assets."
+echo "==> Done! Published $RELEASE_TAG with public & campus DMG, zip, and public source (.tar.gz & .zip) assets."

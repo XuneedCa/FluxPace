@@ -2,13 +2,13 @@
 
 > Status: Draft (awaiting review)
 > Project Root: `/Users/xujunyuan/Documents/dev/FluxPace`
-> Last Updated: 2026-12-13
+> Last Updated: 2026-12-14
 
 ---
 
 ## Assumptions（当前假设）
 
-在推进任何 V2/V3 模块细化规格（`spec/SPEC-<module-id>.md`）之前，本 PRD 基于以下 5 项核心假设；如有偏差请在审阅阶段直接指出：
+在推进任何 V2/V3 模块细化规格（`spec/SPEC-<module-id>.md`）之前，本 PRD 基于以下核心假设；如有偏差请在审阅阶段直接指出：
 
 1. **核心业务逻辑单一真相源**：`FluxPaceCore`（Swift 6）继续作为所有排期、自适应校准、学业分类与同步逻辑的唯一真相源；未来 iOS/iPadOS 伴侣端将直接复用 `FluxPaceCore`（剥离仅 macOS 的 `AppKit` / `Carbon` 依赖）。
 2. **数据同步渐进路线**：在暂无付费 Apple Developer Account（CloudKit Entitlement）的情况下，短期跨设备同步沿用 `iCloud Drive` 文件目录 + 冲突合并；待具备开发者账号与签名条件后，再升级为 CloudKit / SwiftData 实时增量同步与签名公证。
@@ -16,6 +16,9 @@
 4. **Apple 现代视觉规范**：桌面与移动端 UI 统一锚定 **macOS 26 (Tahoe) / iOS 26 Liquid Glass** 设计规范——功能层（悬浮面板、侧边栏、工具栏、胶囊按钮、状态气泡）使用 Liquid Glass，内容层（任务卡片、列表行、时间轴块）保持标准半透明材质，同时向下兼容 macOS 14+ 与无障碍（减少透明度/动态效果）模式。
 5. **AI 隐私与接入三层策略**：坚持「BYOK（用户自带 Gemini / OpenAI 兼容 API Key）+ 本地 Ollama / Apple 端侧模型 + 纯离线规则兜底」架构，不强依赖自建云端服务器。
 6. **Intel Mac 兼容与系统降级原则**：V1.x 目前默认产出 Apple Silicon (`arm64`) 构建；规划中的 Intel Mac（`x86_64` / Universal `arm64 + x86_64`）兼容版会持续守住 `minos 14.0` 最低部署目标，确保老款 Intel Mac（常见停留在 macOS 14 Sonoma / 15 Sequoia）上 `#available(macOS 26.0, *)` 降级界面可用且端侧 AI 自动回退至 BYOK / Ollama / 离线规则。
+7. **多语言本地化与持久化语言无关原则**：
+   - 所有持久化字段、枚举 `rawValue`、EventKit/Reminders 关联标签（`[FluxPace:<UUID>]`）与 Markdown 勾选锚点（`<!-- fluxpace:<UUID> -->`）保持严格语言无关，切换界面语言不破坏历史任务、日历或 iCloud 同步；
+   - 在无 `Xcode.app` 的 SwiftPM + CLT 环境下，优先采用标准 `.lproj`（`Localizable.strings` / `Localizable.stringsdict` / `InfoPlist.strings`）+ 类型安全 `L10n` 封装，不强依赖仅 Xcode 提供的 `.xcstrings` 编译管线。
 
 ---
 
@@ -65,10 +68,40 @@
 
 ## Long-Term Roadmap（V2 / V3 远期规划）
 
-以下能力均已在前期需求讨论与系统探索中确立方向，按依赖关系拆分为 11 个独立可演进模块（详见 [spec/capability-map.md](spec/capability-map.md)）：
+以下能力均已在前期需求讨论与系统探索中确立方向，按依赖关系拆分为 14 个独立可演进模块（详见 [spec/capability-map.md](spec/capability-map.md)）：
 
 ### Phase 2A — 跨平台底座、Intel 兼容与移动协同（V2.0）
 - **`core-crossplatform`（Core 跨平台解耦）**：剥离 `FluxPaceCore` 对 `AppKit`（如 `NSImage`）的直接耦合，改用标准 `Data` / `CGImage` 抽象与条件编译，让 `Package.swift` 同时声明 `.macOS(.v14)` 与 `.iOS(.v17)` / `.iOS(.v26)` 平台目标。
+- **`localization-i18n`（多语言国际化与本地化）**：
+  - **支持语言梯队**：
+    - **Tier 1（首批落地）**：**简体中文（`zh-Hans`，基准语言）** + **英文（`en`，覆盖海外国际课程 IB/AP/A-Level 与对外通用版用户）**；
+    - **Tier 2（后续按需扩展）**：繁体中文（`zh-Hant`）、日语（`ja`）、韩语（`ko`）。
+  - **语言切换策略**：支持「跟随系统（默认）」与设置页手动覆盖（`AppPreferences.appLanguage`，向后兼容解码默认 `.system`）；通用版默认跟随系统语言，校内版可保持中文优先同时允许随时切英文。
+  - **CLT / SwiftPM 资源打包方案**：在 `FluxPaceCore` 与 `FluxPace` 中引入 `defaultLocalization: "zh-Hans"` 与 `.lproj` 资源目录（`Localizable.strings` + `Localizable.stringsdict` 复数规则 + `InfoPlist.strings` 权限弹窗与 App 名称本地化），扩展 `scripts/build_app.sh` 将多语言 `.lproj` 打包进 `.app/Contents/Resources/`。
+  - **统一双语术语表与 UX 文案规范**：复用已确立的 UX Writer 术语标准，建立中英对照词表（如 `笔记 / Notes`、`快速捕获 / Quick Capture`、`稍后再做 / Snooze`、`重排剩余任务 / Reschedule Remaining`、`子步骤 / Substeps`、`耗时倍率 / Pace Multiplier`、`晚自习 / Study Hall`），保持简洁克制语气并适配英文文案较长（+20%–40%）的按钮、弹窗与菜单栏布局。
+  - **核心引擎、AI 提示词与本地化格式**：
+    - 抽离 `Models.swift`、`AppState`、所有 SwiftUI 视图、`NotificationService` 与 `DailyBriefingGenerator` 中的硬编码中文；日期/时长/倒计时改用 `Locale` 感知格式化；
+    - `AIService` 提示词注入当前界面输出语言，使 AI 生成的任务拆解、子步骤、笔记摘要和效率洞察匹配目标语言；同时 `LocalFallbackParser`、`ManageBacClassifier` 与课表自习识别保持 **中英关键词双语同时识别**（无论界面切到何种语言，都能解析中英混合课表与 ManageBac DDL）；
+    - 日历/提醒事项写回与 Markdown 简报支持按目标语言输出，同时保留对旧版中文标签（`[课表]` / `[自习]`）和 `[FluxPace:<UUID>]` 的向后兼容解析。
+  - **分发与文档多语言**：补充 `README_EN.md`（或双语 README）与语言中性/本地化 DMG 安装引导文案。
+- **`onboarding-ai-guide`（轻量新手引导与 DeepSeek 开放平台引流）**：
+  - **首次启动 3 步轻量引导（随时可「先跳过」，设置页可重开）**：
+    1. 连接系统日历与 Apple 提醒事项权限（不强绑，跳过仍可用离线/本地功能）；
+    2. 确定可用时间（校内版聚焦导入教务课表 / 绑定 ManageBac `.ics`，通用版快速确认每日专注时段，均可选「加载示例数据体验」并支持一键清理）；
+    3. 配置 AI 引擎并引导试按一次 `⌥Space` 快速捕获，30 秒内跑通「输入 → 自动排期 → 菜单栏倒计时」完整闭环。
+  - **首页空态「起步清单」卡片**：当用户跳过引导且今日排期为空时展示 3–4 项直达行动卡，完成后或手动关闭即永久隐藏。
+  - **DeepSeek 开放平台引流与体验配套**：
+    - 新装默认推荐 AI 提供方调整为 **DeepSeek（`deepseek-chat`，国内直连、按量付费）**（不影响已配置过其他 Key 的老用户）；
+    - 在新手引导第 3 步、设置页 API Key 下方、快速捕获离线回退提示及 `README.md` 提供直达 `https://platform.deepseek.com/api_keys` 的获取 Key 引导入口与极简三步说明；
+    - 同步补齐 `AIService.analyzeCapture` 面向纯文本模型（如 `deepseek-chat` / `deepseek-reasoner`）的「带图请求失败自动退回纯文本（附带本地 Vision OCR 文字）重试」机制，避免截图捕获直接跌回离线规则。
+- **`github-auto-updater`（GitHub Releases 直连更新检查与自动下载安装器）**：
+  - **零第三方依赖直连检测**：直接请求 `https://api.github.com/repos/XuneedCa/FluxPace/releases/latest`，按标准 SemVer 对比当前 `CFBundleShortVersionString`（自动剥离 `-public` / `-campus` 后缀）；支持启动静默检查（默认 24 小时冷却，不打扰）与设置页/菜单手动「检查更新」。
+  - **双版本资产精准匹配**：依据 `AppFlavor.edition`（`public` / `campus`）在同一 Release 下匹配对应资产（优先匹配 `-universal.zip` 便于静默解压替换 `.app`，缺失时回退 `.dmg` 或对应架构包）。
+  - **提醒与跳过机制**：发现新版本后弹窗展示目标版本号与变更日志摘要，提供 **「立即更新」**、**「跳过此版本」**（将版本号持久化至 `AppPreferences.skippedUpdateVersion`，直至更高版本发布前不再重复打扰）、**「稍后提醒」** 三个操作。
+  - **自动下载、校验与安装重启**：
+    - 用户点确认后展示下载进度条并支持取消；下载至 `/tmp` 临时目录后解压并校验目标 `.app` 的 `CFBundleIdentifier` 与当前版本一致（防跨版覆盖或损坏包）；
+    - 通过独立于主进程的轻量安装脚本等待当前 FluxPace 进程退出 → 原子替换原 `.app`（支持 `/Applications` 及可写目录）→ 自动重新启动新版应用；
+    - 若当前 App 位于只读挂载镜像（如直接从 DMG 内运行）或无写权限路径，自动降级为打开下载目录/安装包或提示先移至 `/Applications`；网络异常或 GitHub API 限流（403）时静默失败（仅手动检查时提示并附 Releases 网页直达链接）。
 - **`intel-mac-compat`（Intel Mac `x86_64` / Universal Binary 兼容版）**：
   - 扩展 `build_app.sh` 与 `publish_release.sh` 支持 `--arch arm64 | x86_64 | universal`（基于 `--triple x86_64-apple-macosx14.0` 交叉编译，并可通过 `lipo -create` 合并为 `arm64 + x86_64` Universal Binary，同时覆盖对外通用版与校内专供版）。
   - 回归验证 `#available(macOS 26.0, *)` 的 Sonoma/Sequoia (`macOS 14/15`) UI 降级分支零缺失符号与零布局错乱，在无 Apple Intelligence 的 Intel 机型上自动回退至 BYOK / Ollama / 本地规则解析。
@@ -89,8 +122,9 @@
 
 ### Phase 2C — 学业生态与防拖延排期深度进化（V2.2）
 - **`lms-connectors`（通用学业与教务平台适配器）**：
-  - 将抓取与解析抽象为统一 `AcademicConnector` 协议，在 ManageBac 之外扩展 **Canvas、Google Classroom、Blackboard、Moodle**，并完善教务课表的 **单双周自动轮换、调休/假期日历覆盖** 与网页端提交状态自动核销（网页已提交则自动标记本地完成）。
+  - 将抓取与解析抽象为统一 `AcademicConnector` 协议，在 ManageBac 之外扩展 **Canvas、Google Classroom、Blackboard、Moodle**，并完善教务课表的 **调休/假期日历覆盖** 与网页端提交状态自动核销（网页已提交则自动标记本地完成）。
 - **`adaptive-scheduler-v2`（排期与交互引擎 V2）**：
+  - **短自习碎片过滤（`≤ 20 分钟` 自习课不排作业）**：课表中标记为自习课（`isStudyPeriod == true`）但单节时长 `≤ 20 分钟` 的短空档，不纳入 `SchedulingEngine` 的可排作业时间窗口（仅 `> 20 分钟` 的自习课/晚自习参与排期，避免将任务切碎塞入难以进入心流的碎片时段；阈值默认 20 分钟，可按需设为偏好项）。
   - **提前完成顺势前移重排（Early-Finish Pull-Forward）**：当任务提前结束并腾出当前时间块剩余窗口时，支持温和提示一键前移（或按偏好自动前移）后续待办，以当前时刻 + 可选喘息缓冲（如 5～10 分钟休息）为起点把后续兼容任务拉入空闲窗口并同步更新 EventKit；同时严格遵守大作业 `mustSpreadAcrossDistinctDays` 约束（不把同一大作业的多个阶段强行挤进同一天），并将负偏差真实耗时纳入自适应校准以逐步收紧高估系数。
   - 支持在「今日时间轴」画布上直接 **拖拽调整时间块起止与跨天改期**（拖动即锁定人工偏好时段）。
   - 引入 **任务前置依赖**（如 `完成实验数据处理 → 撰写 Lab Report 结论`）、按 **星期×科目** 细化的自适应估算模型、**macOS Focus Mode（专注模式）自动联动开启免打扰**，以及可配置的 **番茄钟休息/起身提醒节律**。
@@ -103,7 +137,7 @@
   - **Apple Reminders（提醒事项）双向同步**，以及 **Obsidian / Notion 双向 Task 勾连**（在 Markdown 打勾 `- [x]` 自动同步回 FluxPace 完成状态并计入校准样本）。
   - **静默信息与学习简报**：每日早晨/晚自习前自动汇总「今日课表 + 未来 72 小时高优 DDL + 昨日校准反馈」一页式简报。
 - **`distribution-pipeline`（工程化签名公证与自动更新）**：
-  - 接入 Apple Developer ID 签名与公证（`notarytool`）、自动制作带背景的 DMG 安装镜像、集成 **Sparkle** 应用内检查更新，并配置 **GitHub Actions CI/CD** 自动跑单测与双版本构建发布。
+  - 接入 Apple Developer ID 签名与公证（`notarytool`）、自动制作带背景的 DMG 安装镜像、在已有 `github-auto-updater` 基础上接入签名校验与公证链路（后续按需评估升级 Sparkle），并配置 **GitHub Actions CI/CD** 自动跑单测与双版本构建发布。
 
 ---
 
@@ -297,8 +331,11 @@ FluxGlassGroup(spacing: 6) {
 ### V2 / V3 远期里程碑验收目标（待对应模块 Spec 展开后细化）
 - [ ] **V2.0 Intel Mac 兼容**：`build_app.sh` 可无报错编译 `x86_64` 或 `universal`（`arm64 + x86_64`）双版本 `.app`，`lipo -info` 校验包含 `x86_64`、`codesign --verify --deep --strict` 全通过，且在 `arch -x86_64`（Rosetta 2）与 Intel Mac（macOS 14–15）冒烟启动及核心界面交互零缺失符号崩溃。
 - [ ] **V2.0 跨端与同步**：`FluxPaceCore` 在无 `AppKit` 的 iOS Simulator 目标下编译与全部核心单测 **100% 通过**；Mac 与 iOS 两端修改任务状态在 iCloud 联网条件下同步收敛延迟 `< 10s`（iCloud Drive）或 `< 3s`（CloudKit），且并发编辑同一任务不丢记录、不产生重复日程。
+- [ ] **V2.0 多语言本地化（`localization-i18n`）**：离线单测校验 `zh-Hans` 与 `en` 全部 `Localizable.strings` Key **100% 齐平**（零缺失 Key、零 `%@`/`%d` 占位符不匹配）；切换语言后既有 JSON、EventKit 日历、Apple 提醒事项与 iCloud 同步零数据丢失与重复创建；在英文环境下对菜单栏弹窗、设置页、主窗口工具栏及今日时间轴进行界面走查，零文案截断或布局溢出；中英混合 ManageBac DDL 与课表在任一语言下解析测试 100% 通过。
+- [ ] **V2.0 新手引导与 DeepSeek 接入（`onboarding-ai-guide`）**：首次启动可无阻跳过或在 3 步内完成首条任务排期；新装默认指向 DeepSeek 并提供直达开放平台外链；`AIService.analyzeCapture` 在纯文本模型收到截图时自动退回 OCR 文本重试（由离线 mock `URLProtocol` 单测验证）。
+- [ ] **V2.0 GitHub 直连自动更新（`github-auto-updater`）**：离线单测覆盖 SemVer 版本比较（含 `-public` / `-campus` 后缀）、双版本资产筛选与 `skippedUpdateVersion` 跳过逻辑 100% 通过；实机验证「检测新版本 → 点跳过不再提醒 / 点确认下载 → 校验 Bundle ID → 替换 `.app` 并自动重启」端到端闭环。
 - [ ] **V2.1 零摩擦语音与剪贴板/文件整理**：语音捕获端到端「停止录音 → AI 解析入库」耗时 `< 4s`（离线本地规则/端侧模型 `< 1.5s`）；剪贴板历史关键词检索响应 `< 100ms`；拖拽截图/PDF 归档重命名 100% 在用户确认后落盘并保留撤销/还原能力。
-- [ ] **V2.2 通用学业与排期 V2**：至少新增 2 种主流 LMS（如 Canvas + Google Classroom / 通用网页/ICS 适配器）端到端解析测试通过；提前完成当前任务后可正确释放剩余窗口并前移后续任务（不违反大作业跨天分散约束且同步更新 EventKit）；在时间轴直接拖拽卡片调块后，100% 自动同步写入 EventKit 且不触发与相邻任务的自我重叠；单双周课表切换测试 100% 匹配 ISO 周奇偶。
+- [ ] **V2.2 通用学业与排期 V2**：至少新增 2 种主流 LMS（如 Canvas + Google Classroom / 通用网页/ICS 适配器）端到端解析测试通过；课表中时长 `≤ 20 分钟` 的自习课（`isStudyPeriod == true`）100% 不被排入作业，仅 `> 20 分钟` 的自习/晚自习时段参与排期（由离线单测覆盖边界 `15m / 20m / 21m`）；提前完成当前任务后可正确释放剩余窗口并前移后续任务（不违反大作业跨天分散约束且同步更新 EventKit）；在时间轴直接拖拽卡片调块后，100% 自动同步写入 EventKit 且不触发与相邻任务的自我重叠。
 - [ ] **V3.0 端侧 AI 与工程化分发**：支持 Apple Silicon macOS 26+ 零 API Key 运行端侧文本/OCR 任务拆解；DMG + 公证检查通过 `spctl --assess`；CI workflow 在 PR 时自动执行 `swift test` 与双版本编译校验。
 
 ---
@@ -312,21 +349,25 @@ FluxGlassGroup(spacing: 6) {
 - **CloudKit 私有库实时同步（`sync-engine` 高级阶段）**：需要正式 Apple Developer 账号与受签名的 CloudKit Container Entitlement，当前由零配置 `iCloud Drive` 目录同步 + `ScheduleOverview.md` 承担过渡方案，暂缓至 V2.0。
 - **语音按住速记与实时转写（`voice-capture`）**：当前文字 + 剪贴板图文 + 截图 OCR 已覆盖主要桌面高频场景，语音录音权限与端侧 ASR 管道推迟至 V2.1。
 - **剪贴板历史监听器 & 桌面文件自动整理助手（`clipboard-file-hub`）**：涉及后台常驻监听剪贴板/文件系统权限与防误移动撤销栈，为避免当前 V1 范围膨胀，推迟至 V2.1。
-- **Canvas / Google Classroom 适配器 & 单双周高级课表（`lms-connectors`）**：当前优先聚焦 ManageBac（校内 & IB 主场景）稳定度与非任务评分过滤，其余 LMS 接入推迟至 V2.2。
+- **Canvas / Google Classroom 适配器 & 调休假期课表覆盖（`lms-connectors`）**：当前优先聚焦 ManageBac（校内 & IB 主场景）稳定度与非任务评分过滤，其余 LMS 接入推迟至 V2.2。
 - **时间轴直接拖拽编辑 & Focus Mode 联动（`adaptive-scheduler-v2`）**：当前以确定性自动排期与「拖延重排 / +15m」为主，直接交互拖拽调块与系统 Focus Filter 推迟至 V2.2。
 - **Apple FoundationModels 端侧推理 & ScreenScribe 屏幕记忆检索（`on-device-ai`）**：依赖端侧模型可用性评测与隐私索引存储预算评估，推迟至 V3.0。
 - **Reminders / Notion 双向集成（`knowledge-integrations`）与 DMG/Sparkle 公证流水线（`distribution-pipeline`）**：依赖多端同步模型稳定及开发者签名证书，推迟至 V3.0。
+- **多语言国际化与英文版（`localization-i18n`）**：V1.4.x 暂以简体中文为唯一界面语言，完整多语言资源拆离、AI 输出语言切换与英文布局适配纳入 V2.0。
+- **新手引导与 DeepSeek 接入（`onboarding-ai-guide`）**：首次启动 3 步轻量引导、首页起步清单、DeepSeek 开放平台默认推荐引流及纯文本模型截图 OCR 自动重试纳入 V2.0，不在已发布的 V1.4.0 中实现。
+- **GitHub 直连更新检查与自动安装（`github-auto-updater`）**：直连 GitHub Releases 检查更新、跳过版本与自动下载替换重启纳入 V2.0，不在已发布的 V1.4.0 中实现。
 
 ---
 
 ## Open Questions（待你确认的规划决策）
 
-请你审阅本 PRD 与 [spec/capability-map.md](spec/capability-map.md)，并确认以下 4 个问题后，我们再针对你选中的首个 V2 模块进入详细的 `SPEC-<module-id>.md` 与技术方案拆解（`Phase 2 Plan`）：
+请你审阅本 PRD 与 [spec/capability-map.md](spec/capability-map.md)，并确认以下 5 个问题后，我们再针对你选中的首个 V2 模块进入详细的 `SPEC-<module-id>.md` 与技术方案拆解（`Phase 2 Plan`）：
 
 1. **V2 首个落地模块优先级**：在你最关心的远期方向里，V2.0 第一步你最希望先做哪一个？
    - 选项 A（推荐）：`core-crossplatform` + `sync-engine` 增强 + `ios-companion`（先把手机协同与锁屏/灵动岛查看打通）
-   - 选项 B：`adaptive-scheduler-v2`（先打磨桌面端时间轴拖拽调块、Focus Mode 联动、单双周与防拖延体验）
+   - 选项 B：`adaptive-scheduler-v2`（先打磨桌面端时间轴拖拽调块、Focus Mode 联动与防拖延体验）
    - 选项 C：`voice-capture` / `clipboard-file-hub`（强化日常全局快捷键语音速记、剪贴板历史与文件/截图自动整理）
 2. **Xcode 与开发者账号条件**：后续开发 `ios-companion` 或升级 CloudKit / 签名公证（`distribution-pipeline`）时，你的 Mac 上是否会安装完整 `Xcode.app` 及付费 Apple Developer 账号？（如果暂无付费账号，iOS 端同步将继续沿用 `iCloud Drive` 文件协同与本地签名测试）。
 3. **对外版优先兼容的平台**：除 ManageBac 外，向外投放的通用版在 `lms-connectors` 中是否需要优先适配 **Canvas** 或 **Google Classroom**，还是先以 **通用高校教务网页 + 标准 iCal** 为主？
 4. **Intel Mac 分发形态偏好**：在 `intel-mac-compat` 阶段，你倾向为公开发行版和校内版各打一个开箱即用的 **Universal Binary 通用包（`arm64 + x86_64` 单 zip）**，还是继续拆成 `-arm64.zip` 与 `-x86_64.zip` 两个独立下载包（体积更小）？
+5. **多语言首批范围与默认策略**：请确认 Tier 1 是否锁定「简体中文 + English」（Tier 2 后续再补繁体中文/日/韩），以及校内版与通用版是否统一「默认跟随系统语言 + 设置内可手动切换」。

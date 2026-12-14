@@ -52,6 +52,8 @@ struct FluxPaceApp: App {
             }
             .task {
                 await appState.requestCalendarPermissionOnFirstLaunchIfNeeded()
+                await appState.syncRemindersOnLaunchIfEnabled()
+                await appState.checkForUpdatesOnLaunchIfNeeded()
             }
         }
         .defaultSize(width: 1140, height: 740)
@@ -63,6 +65,14 @@ struct FluxPaceApp: App {
                     openWindow(id: "settings")
                 }
                 .keyboardShortcut(",", modifiers: [.command])
+
+                Button("检查更新...") {
+                    Task { await appState.checkForUpdates(manual: true) }
+                }
+
+                Button("新手引导...") {
+                    appState.reopenOnboarding()
+                }
             }
             CommandGroup(replacing: .newItem) {
                 Button("快速捕获") {

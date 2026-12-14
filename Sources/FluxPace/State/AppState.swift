@@ -11,6 +11,7 @@ public final class AppState {
     public var completions: [CompletionRecord] = []
     public var busyBlocks: [CalendarBusyBlock] = []
     public var availableCalendars: [CalendarSummary] = []
+    public var availableReminderLists: [CalendarSummary] = []
     public var preferences: AppPreferences = AppPreferences()
     public var calibration: CalibrationSnapshot = .empty
     public var manageBacItems: [ManageBacItem] = []
@@ -34,18 +35,28 @@ public final class AppState {
     public var fetchedModels: [String] = []
     public var isFetchingModels: Bool = false
 
+    public var showOnboardingSheet: Bool = false
+    public var availableUpdate: AvailableUpdate?
+    public var showUpdateSheet: Bool = false
+    public var isCheckingForUpdates: Bool = false
+    public var isDownloadingUpdate: Bool = false
+    public var updateDownloadProgress: Double = 0
+    public var updateErrorMessage: String?
+
     public let persistence: PersistenceStore
     public let keychain: KeychainStore
     public let calendarService: any CalendarServiceProtocol
     public let remindersService: any RemindersServiceProtocol
     public let aiService: AIService
     public let manageBacService: ManageBacService
+    public let updaterService: GitHubUpdaterService
     public let notifications: NotificationService
     public let hotKeyManager: GlobalHotKeyManager
 
     private var timer: Timer?
     private var lastTickDate: Date?
     private var manageBacSyncTimer: Timer?
+    private var updateDownloadTask: Task<Void, Never>?
 
     public var onToggleQuickCapture: (@MainActor () -> Void)?
 
@@ -56,6 +67,7 @@ public final class AppState {
         remindersService: (any RemindersServiceProtocol)? = nil,
         aiService: AIService = AIService(),
         manageBacService: ManageBacService = ManageBacService(),
+        updaterService: GitHubUpdaterService = GitHubUpdaterService(),
         notifications: NotificationService = NotificationService(),
         hotKeyManager: GlobalHotKeyManager = GlobalHotKeyManager()
     ) {
@@ -66,6 +78,7 @@ public final class AppState {
         self.remindersService = remindersService ?? EventKitRemindersService()
         self.aiService = aiService
         self.manageBacService = manageBacService
+        self.updaterService = updaterService
         self.notifications = notifications
         self.hotKeyManager = hotKeyManager
 
@@ -184,8 +197,28 @@ public final class AppState {
         }
 
         refreshCalendarState()
-        remindersAuthState = remindersService.authorizationState
+        refreshRemindersState()
         configureManageBacAutoSync()
+
+        if !preferences.hasCompletedOnboarding {
+            let hasExistingSetup = !tasks.isEmpty || !timetable.isEmpty || !manageBacItems.isEmpty || hasConfiguredAIKey
+            if hasExistingSetup {
+                preferences.hasCompletedOnboarding = true
+                persistence.savePreferences(preferences)
+            } else if Bundle.main.bundleURL.pathExtension == "app" {
+                showOnboardingSheet = true
+            }
+        }
+    }
+
+    public var currentAppVersionString: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.0"
+    }
+
+    public var hasConfiguredAIKey: Bool {
+        guard preferences.aiProvider.requiresAPIKey else { return true }
+        let key = keychain.loadAPIKey(for: preferences.aiProvider)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !key.isEmpty
     }
 
     public func registerGlobalHotKey() {
@@ -210,6 +243,7 @@ public final class AppState {
             configureManageBacAutoSync()
         }
         refreshCalendarState()
+        refreshRemindersState()
     }
 
     // MARK: - AI Capture & Commit
@@ -411,6 +445,9 @@ public final class AppState {
         persistence.exportReadableScheduleSnapshot(tasks: tasks, timetable: timetable)
         if preferences.markdownTaskSyncEnabled {
             _ = try? MarkdownTaskSyncService.exportTasks(tasks, toDirectory: preferences.notesDirectoryPath)
+        }
+        if preferences.remindersSyncEnabled && remindersAuthState.canReadAndWrite && !isSyncingReminders {
+            Task { await self.syncRemindersBidirectional(silent: true) }
         }
         notifications.scheduleUpcomingReminders(for: tasks, enabled: preferences.notificationsEnabled)
 
@@ -642,6 +679,9 @@ public final class AppState {
         syncTasksToCalendarIfEnabled()
         if preferences.markdownTaskSyncEnabled {
             _ = try? MarkdownTaskSyncService.exportTasks(tasks, toDirectory: preferences.notesDirectoryPath)
+        }
+        if preferences.remindersSyncEnabled && remindersAuthState.canReadAndWrite && !isSyncingReminders {
+            Task { await self.syncRemindersBidirectional(silent: true) }
         }
 
         if let earlyEval = SchedulingEngine.evaluateEarlyFinish(
@@ -1176,21 +1216,40 @@ public final class AppState {
 
     // MARK: - Knowledge Integrations (Reminders, Markdown Tasks, Daily Briefing)
 
+    public func refreshRemindersState() {
+        remindersAuthState = remindersService.authorizationState
+        availableReminderLists = remindersAuthState.canReadAndWrite
+            ? remindersService.listReminderLists()
+            : []
+    }
+
     public func requestRemindersPermission() async {
         let granted = await remindersService.requestAccess()
-        remindersAuthState = remindersService.authorizationState
+        refreshRemindersState()
         if granted {
-            showBanner("已开启提醒事项，可双向同步任务", style: .success)
+            if !preferences.remindersSyncEnabled {
+                preferences.remindersSyncEnabled = true
+                preferences.updatedAt = Date()
+                persistence.savePreferences(preferences)
+            }
+            await syncRemindersBidirectional(silent: false)
         } else {
             showBanner("还没开启提醒事项权限，请到「系统设置 > 隐私与安全性 > 提醒事项」允许 FluxPace", style: .warning)
         }
     }
 
+    public func syncRemindersOnLaunchIfEnabled() async {
+        refreshRemindersState()
+        guard preferences.remindersSyncEnabled, remindersAuthState.canReadAndWrite else { return }
+        await syncRemindersBidirectional(silent: true)
+    }
+
     public func syncRemindersBidirectional(silent: Bool = false) async {
-        remindersAuthState = remindersService.authorizationState
+        guard !isSyncingReminders else { return }
+        refreshRemindersState()
         if !remindersAuthState.canReadAndWrite {
             let granted = await remindersService.requestAccess()
-            remindersAuthState = remindersService.authorizationState
+            refreshRemindersState()
             if !granted {
                 if !silent {
                     showBanner("还没开启提醒事项权限，请到「系统设置 > 隐私与安全性 > 提醒事项」允许 FluxPace", style: .warning)
@@ -1205,7 +1264,8 @@ public final class AppState {
         do {
             let result = try await remindersService.syncBidirectional(
                 tasks: tasks,
-                listName: preferences.remindersListName
+                writeListName: preferences.remindersListName,
+                ignoredListIDs: Set(preferences.ignoredReminderListIDs)
             )
             let now = Date()
             for completedID in result.pulledCompletedTaskIDs {
@@ -1233,12 +1293,13 @@ public final class AppState {
             }
 
             persistence.saveTasks(tasks)
+            refreshRemindersState()
             if !result.importedTasks.isEmpty || !result.pulledCompletedTaskIDs.isEmpty {
                 rescheduleAll(fromNow: true, showFeedback: false)
             }
             if !silent {
                 showBanner(
-                    "提醒事项同步完成：拉回完成 \(result.pulledCompletedTaskIDs.count) 项，新增 \(addedCount) 项，推送 \(result.pushedCount) 项。",
+                    "已同步 \(result.scannedListCount) 个提醒事项列表：拉回完成 \(result.pulledCompletedTaskIDs.count) 项，导入 \(addedCount) 项，推送 \(result.pushedCount) 项",
                     style: .success
                 )
             }
@@ -1313,6 +1374,134 @@ public final class AppState {
     public func reloadFromDisk() {
         loadInitialState()
         showBanner("已从存储目录刷新最新数据。", style: .info)
+    }
+
+    // MARK: - Onboarding & GitHub Updates
+
+    public func completeOnboarding() {
+        preferences.hasCompletedOnboarding = true
+        preferences.updatedAt = Date()
+        persistence.savePreferences(preferences)
+        showOnboardingSheet = false
+    }
+
+    public func reopenOnboarding() {
+        refreshCalendarState()
+        refreshRemindersState()
+        showOnboardingSheet = true
+    }
+
+    public func dismissGettingStartedCard() {
+        preferences.dismissedGettingStartedCard = true
+        preferences.updatedAt = Date()
+        persistence.savePreferences(preferences)
+    }
+
+    public func checkForUpdatesOnLaunchIfNeeded() async {
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        if let lastCheck = preferences.lastUpdateCheckAt,
+           Date().timeIntervalSince(lastCheck) < 24 * 3600 {
+            return
+        }
+        await checkForUpdates(manual: false)
+    }
+
+    public func checkForUpdates(manual: Bool) async {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        updateErrorMessage = nil
+        defer { isCheckingForUpdates = false }
+
+        do {
+            let outcome = try await updaterService.checkLatestRelease(
+                currentVersionString: currentAppVersionString,
+                edition: AppFlavor.edition,
+                skippedVersion: preferences.skippedUpdateVersion,
+                ignoreSkipped: manual
+            )
+            preferences.lastUpdateCheckAt = Date()
+            persistence.savePreferences(preferences)
+
+            switch outcome {
+            case .updateAvailable(let update):
+                availableUpdate = update
+                showUpdateSheet = true
+            case .skipped:
+                if manual {
+                    showBanner("当前已是最新或已跳过的版本", style: .info)
+                }
+            case .upToDate:
+                if manual {
+                    showBanner("你正在使用的是最新版本（\(currentAppVersionString)）", style: .success)
+                }
+            }
+        } catch {
+            if manual {
+                showBanner("检查更新失败：\(error.localizedDescription)", style: .warning)
+            }
+        }
+    }
+
+    public func skipAvailableUpdate() {
+        guard let update = availableUpdate else {
+            showUpdateSheet = false
+            return
+        }
+        preferences.skippedUpdateVersion = update.version.normalizedString
+        preferences.updatedAt = Date()
+        persistence.savePreferences(preferences)
+        showUpdateSheet = false
+        showBanner("已跳过 \(update.tagName)，下次将提醒更高版本", style: .info)
+    }
+
+    public func remindUpdateLater() {
+        showUpdateSheet = false
+    }
+
+    public func resetSkippedUpdateVersion() {
+        preferences.skippedUpdateVersion = nil
+        preferences.updatedAt = Date()
+        persistence.savePreferences(preferences)
+        showBanner("已恢复全部新版本更新提醒", style: .info)
+    }
+
+    public func startInstallingAvailableUpdate() {
+        guard let update = availableUpdate, !isDownloadingUpdate else { return }
+        isDownloadingUpdate = true
+        updateDownloadProgress = 0
+        updateErrorMessage = nil
+
+        updateDownloadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let outcome = try await AppUpdateInstaller.downloadAndInstall(update: update) { [weak self] progress in
+                    self?.updateDownloadProgress = progress
+                }
+                guard !Task.isCancelled else { return }
+                self.isDownloadingUpdate = false
+                switch outcome {
+                case .readyToRelaunch:
+                    self.showUpdateSheet = false
+                    NSApp.terminate(nil)
+                case .openedManualInstaller(let message):
+                    self.showUpdateSheet = false
+                    self.showBanner(message, style: .info)
+                }
+            } catch is CancellationError {
+                self.isDownloadingUpdate = false
+                self.updateDownloadProgress = 0
+            } catch {
+                self.isDownloadingUpdate = false
+                self.updateErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    public func cancelUpdateDownload() {
+        updateDownloadTask?.cancel()
+        updateDownloadTask = nil
+        isDownloadingUpdate = false
+        updateDownloadProgress = 0
     }
 
     // MARK: - Timer Loop

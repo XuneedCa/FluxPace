@@ -86,13 +86,39 @@ public struct AIService: Sendable {
                     apiKey: trimmedKey
                 )
             case .openAICompatible, .ollama:
-                rawJSON = try await callOpenAICompatible(
-                    prompt: prompt,
-                    imageData: imageData,
-                    baseURL: preferences.aiBaseURL,
-                    model: preferences.aiModel,
-                    apiKey: trimmedKey
-                )
+                let isKnownTextOnlyHost = preferences.aiBaseURL.lowercased().contains("api.deepseek.com")
+                if isKnownTextOnlyHost {
+                    rawJSON = try await callOpenAICompatible(
+                        prompt: prompt,
+                        imageData: nil,
+                        baseURL: preferences.aiBaseURL,
+                        model: preferences.aiModel,
+                        apiKey: trimmedKey
+                    )
+                } else {
+                    do {
+                        rawJSON = try await callOpenAICompatible(
+                            prompt: prompt,
+                            imageData: imageData,
+                            baseURL: preferences.aiBaseURL,
+                            model: preferences.aiModel,
+                            apiKey: trimmedKey
+                        )
+                    } catch {
+                        // Retry with embedded OCR text only if a multimodal request fails on a text-only model.
+                        if imageData != nil {
+                            rawJSON = try await callOpenAICompatible(
+                                prompt: prompt,
+                                imageData: nil,
+                                baseURL: preferences.aiBaseURL,
+                                model: preferences.aiModel,
+                                apiKey: trimmedKey
+                            )
+                        } else {
+                            throw error
+                        }
+                    }
+                }
             case .offlineOnly:
                 rawJSON = ""
             }

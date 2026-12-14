@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.0" />
   <img src="https://img.shields.io/badge/Arch-arm64%20%7C%20x86__64-555555?style=flat-square" alt="Apple Silicon and Intel" />
   <a href="https://github.com/XuneedCa/FluxPace/releases">
-    <img src="https://img.shields.io/badge/Release-v1.4.0-2EA043?style=flat-square" alt="Release v1.4.0" />
+    <img src="https://img.shields.io/badge/Release-v1.5.0-2EA043?style=flat-square" alt="Release v1.5.0" />
   </a>
 </p>
 
@@ -46,8 +46,12 @@ FluxPace 基于 Swift、SwiftUI、AppKit、EventKit 与 WebKit 构建，提供�
 
 ### 全局快捷捕获（`⌥ Space` / `⌘ N`）
 - **多模态速记窗**：通过全局快捷键随时呼出悬浮捕获窗，支持文本输入、粘贴剪贴板文字或截图以及拖入图片。
-- **本地与云端引擎**：内置本地 Vision OCR 与多模态解析，支持 Gemini API、OpenAI 兼容接口（含常用服务商预设与模型拉取）、本地 Ollama，以及无网络配置下的纯离线规则解析。
+- **本地与云端引擎**：内置本地 Vision OCR 与多模态解析，默认推荐直连 **DeepSeek 开放平台**（`deepseek-chat`，截图时自动结合本地 OCR 文字识别），同时支持 Gemini API、其他 OpenAI 兼容接口（含常用服务商预设与模型拉取）、本地 Ollama 与纯离线规则解析。
 - **笔记归档**：支持将笔记自动分类为灵感、消费、书影音、摘录或随记，提取标签与金额，并导出为带 YAML Frontmatter 的本地 Markdown 文件（可指向 Obsidian Vault 收件箱）。
+
+### 推荐 AI 配置（DeepSeek 开放平台）
+1. 前往 [DeepSeek 开放平台 API Keys](https://platform.deepseek.com/api_keys) 注册/登录并创建一个 API Key。
+2. 首次启动 FluxPace 会在新手引导第 3 步直接提示填入，或在「设置 > AI 引擎」保留默认的 `OpenAI 兼容 -> DeepSeek (api.deepseek.com)` 预设，粘贴 Key 后点击「测试连接」即可。
 
 ### 自适应排期与生态同步
 - **顺势前移重排**：专注任务提前 `≥ 10m` 完成时，根据设定的休息缓冲自动或提示前移后续时间块，同时保持大作业跨天分散约束。
@@ -70,7 +74,7 @@ FluxPace 基于 Swift、SwiftUI、AppKit、EventKit 与 WebKit 构建，提供�
 git clone https://github.com/XuneedCa/FluxPace.git
 cd FluxPace
 
-# 2. 运行单元测试（35 项核心测试）
+# 2. 运行单元测试（41 项核心测试）
 SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
   swift test --disable-sandbox \
   -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing \

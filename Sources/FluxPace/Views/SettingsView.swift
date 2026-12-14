@@ -34,7 +34,24 @@ struct SettingsView: View {
         .padding(16)
         .frame(width: 600, height: 520)
         .onAppear {
+            appState.refreshCalendarState()
+            appState.refreshRemindersState()
             syncFromPreferences()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appState.refreshCalendarState()
+            appState.refreshRemindersState()
+            syncFromPreferences()
+        }
+        .overlay(alignment: .bottom) {
+            if let banner = appState.statusBanner {
+                Text(banner.message)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .fluxGlassSurface(cornerRadius: 999)
+                    .padding(.bottom, 12)
+            }
         }
     }
 
@@ -49,9 +66,9 @@ struct SettingsView: View {
             }
             .onChange(of: draftPrefs.aiProvider) { _, newValue in
                 if newValue == .openAICompatible {
-                    selectedOpenAIPreset = .openai
+                    selectedOpenAIPreset = .deepseek
                     draftPrefs.aiBaseURL = selectedOpenAIPreset.baseURL
-                    draftPrefs.aiModel = selectedOpenAIPreset.recommendedModels.first ?? newValue.defaultModel
+                    draftPrefs.aiModel = selectedOpenAIPreset.recommendedModels.first ?? "deepseek-chat"
                 } else {
                     draftPrefs.aiBaseURL = newValue.defaultBaseURL
                     draftPrefs.aiModel = newValue.defaultModel
@@ -98,9 +115,21 @@ struct SettingsView: View {
             if draftPrefs.aiProvider.requiresAPIKey {
                 SecureField("API Key", text: $apiKeyInput)
                     .textFieldStyle(.roundedBorder)
-                Text("保存在系统钥匙串")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Text("保存在系统钥匙串")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if draftPrefs.aiProvider == .openAICompatible,
+                       let consoleURLString = selectedOpenAIPreset.apiKeysConsoleURL,
+                       let consoleURL = URL(string: consoleURLString) {
+                        Button(selectedOpenAIPreset == .deepseek ? "前往 DeepSeek 开放平台获取 Key ↗" : "前往平台获取 API Key ↗") {
+                            NSWorkspace.shared.open(consoleURL)
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption2)
+                    }
+                }
             }
 
             if draftPrefs.aiProvider != .offlineOnly {
@@ -270,20 +299,85 @@ struct SettingsView: View {
                     Spacer()
                     if !appState.remindersAuthState.canReadAndWrite {
                         Button("请求提醒权限") {
-                            Task { await appState.requestRemindersPermission() }
+                            Task {
+                                await appState.requestRemindersPermission()
+                                syncFromPreferences()
+                            }
                         }
                         .controlSize(.small)
                     } else {
-                        Button("立即双向同步") {
-                            saveDraft()
-                            Task { await appState.syncRemindersBidirectional(silent: false) }
+                        HStack(spacing: 8) {
+                            if appState.isSyncingReminders {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Button("立即同步") {
+                                saveDraft()
+                                Task { await appState.syncRemindersBidirectional(silent: false) }
+                            }
+                            .controlSize(.small)
+                            .disabled(appState.isSyncingReminders)
                         }
-                        .controlSize(.small)
                     }
                 }
                 Toggle("启用 Apple 提醒事项双向同步", isOn: $draftPrefs.remindersSyncEnabled)
-                TextField("提醒事项列表名称", text: $draftPrefs.remindersListName)
+                    .onChange(of: draftPrefs.remindersSyncEnabled) { _, newValue in
+                        saveDraft()
+                        if newValue && appState.remindersAuthState.canReadAndWrite {
+                            Task { await appState.syncRemindersBidirectional(silent: false) }
+                        }
+                    }
+
+                if appState.remindersAuthState.canReadAndWrite {
+                    HStack {
+                        Text("读取列表（默认全部读取，取消勾选可排除）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("刷新列表") {
+                            appState.refreshRemindersState()
+                        }
+                        .controlSize(.mini)
+                    }
+
+                    if appState.availableReminderLists.isEmpty {
+                        Text("没有读取到提醒事项列表")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(appState.availableReminderLists) { list in
+                            Toggle(isOn: Binding(
+                                get: { !draftPrefs.ignoredReminderListIDs.contains(list.id) },
+                                set: { included in
+                                    if included {
+                                        draftPrefs.ignoredReminderListIDs.removeAll { $0 == list.id }
+                                    } else if !draftPrefs.ignoredReminderListIDs.contains(list.id) {
+                                        draftPrefs.ignoredReminderListIDs.append(list.id)
+                                    }
+                                    saveDraft()
+                                }
+                            )) {
+                                HStack(spacing: 6) {
+                                    Text(list.title)
+                                    Text(list.sourceTitle)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    if !list.isWritable {
+                                        Text("只读")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                TextField("FluxPace 新建任务写入列表", text: $draftPrefs.remindersListName)
                     .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        saveDraft()
+                    }
             }
 
             Section("ManageBac 与教务系统") {
@@ -416,6 +510,54 @@ struct SettingsView: View {
                     .controlSize(.small)
                 }
                 .padding(14)
+                .fluxContentCard(cornerRadius: 14)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("应用更新与新手引导")
+                        .font(.subheadline.weight(.semibold))
+
+                    HStack(spacing: 10) {
+                        Text("当前版本：\(appState.currentAppVersionString)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Spacer()
+
+                        Button {
+                            Task { await appState.checkForUpdates(manual: true) }
+                        } label: {
+                            if appState.isCheckingForUpdates {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Text("检查更新")
+                            }
+                        }
+                        .fluxGlassButton(prominent: false)
+                        .disabled(appState.isCheckingForUpdates)
+
+                        Button("重新打开新手引导") {
+                            appState.reopenOnboarding()
+                        }
+                        .fluxGlassButton(prominent: false)
+                    }
+                    .controlSize(.small)
+
+                    if let skipped = appState.preferences.skippedUpdateVersion {
+                        HStack(spacing: 8) {
+                            Text("已跳过版本：\(skipped)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Button("恢复提醒") {
+                                appState.resetSkippedUpdateVersion()
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption2)
+                        }
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fluxContentCard(cornerRadius: 14)
 
                 VStack(alignment: .leading, spacing: 10) {

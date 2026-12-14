@@ -53,7 +53,15 @@ struct DashboardView: View {
             Group {
                 switch selectedTab {
                 case .today:
-                    TodayTimelineView(appState: appState)
+                    TodayTimelineView(
+                        appState: appState,
+                        onSelectTab: { selectedTab = $0 },
+                        onOpenQuickCapture: onOpenQuickCapture,
+                        onOpenSettings: {
+                            NSApp.activate(ignoringOtherApps: true)
+                            openWindow(id: "settings")
+                        }
+                    )
                 case .managebac:
                     ManageBacView(appState: appState)
                 case .timetable:
@@ -121,6 +129,12 @@ struct DashboardView: View {
             }
         }
         .frame(minWidth: 960, minHeight: 620)
+        .sheet(isPresented: $appState.showOnboardingSheet) {
+            OnboardingSheet(appState: appState, onOpenQuickCapture: onOpenQuickCapture)
+        }
+        .sheet(isPresented: $appState.showUpdateSheet) {
+            UpdateSheet(appState: appState)
+        }
     }
 
     private func sidebarRow(for tab: DashboardTab, badge: Int = 0) -> some View {

@@ -362,6 +362,20 @@ struct QuickCaptureView: View {
                     }
                 }
             }
+            if !result.usedAI && !appState.hasConfiguredAIKey && appState.preferences.aiProvider != .offlineOnly {
+                HStack(spacing: 6) {
+                    Text("当前使用本地规则解析")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button("前往 DeepSeek 开放平台获取 Key ↗") {
+                        if let url = URL(string: OpenAIEndpointPreset.deepSeekConsoleURL) {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                }
+            }
         }
         .padding(12)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))

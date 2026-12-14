@@ -8,6 +8,10 @@ struct TodayTimelineView: View {
     }
 
     @Bindable var appState: AppState
+    var onSelectTab: (DashboardTab) -> Void = { _ in }
+    var onOpenQuickCapture: () -> Void = {}
+    var onOpenSettings: () -> Void = {}
+
     @State private var viewMode: ScheduleViewMode = .today
     @State private var selectedTaskID: UUID?
     @State private var quickTitle: String = ""
@@ -228,7 +232,9 @@ struct TodayTimelineView: View {
         let today = Date()
         let todayStart = cal.startOfDay(for: today)
         let todayCourses = appState.courses(on: today)
-        let studyCourses = todayCourses.filter(\.isStudyPeriod)
+        let studyCourses = todayCourses.filter {
+            $0.isStudyPeriod && $0.durationMinutes > SchedulingEngine.minimumSchedulableStudyPeriodMinutes
+        }
         let bounds = computeHourBounds(
             today: today,
             todayCourses: todayCourses,
@@ -279,6 +285,11 @@ struct TodayTimelineView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
+
+                if !appState.preferences.dismissedGettingStartedCard && appState.tasks.isEmpty {
+                    gettingStartedCard
+                        .padding(.horizontal, 16)
+                }
 
                 if !studyCourses.isEmpty {
                     studyZonesPillBar(studyCourses)
@@ -355,6 +366,77 @@ struct TodayTimelineView: View {
         }
         .fluxScrollEdgeSoft()
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.28))
+    }
+
+    private var gettingStartedCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("起步清单 · 30 秒开启排期")
+                        .font(.subheadline.weight(.semibold))
+                    Text("完成下面几步，FluxPace 就能避开课表与日程为你自动排好作业")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("打开新手引导") {
+                    appState.reopenOnboarding()
+                }
+                .fluxGlassButton(prominent: false)
+                .controlSize(.small)
+
+                Button("不再显示") {
+                    appState.dismissGettingStartedCard()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 8) {
+                gettingStartedChip(
+                    title: "日历与提醒",
+                    done: appState.calendarAuthState.canReadAndWrite || appState.remindersAuthState.canReadAndWrite,
+                    action: onOpenSettings
+                )
+                gettingStartedChip(
+                    title: AppFlavor.edition == .campus ? "导入课表 / DDL" : "设置专注时段",
+                    done: !appState.timetable.isEmpty || !appState.manageBacItems.isEmpty,
+                    action: {
+                        onSelectTab(AppFlavor.edition == .campus ? .timetable : .today)
+                    }
+                )
+                gettingStartedChip(
+                    title: "接入 DeepSeek AI",
+                    done: appState.hasConfiguredAIKey && appState.preferences.aiProvider != .offlineOnly,
+                    action: onOpenSettings
+                )
+                gettingStartedChip(
+                    title: "按 \(appState.preferences.hotKeyPreset.displayName) 记第 1 条",
+                    done: !appState.tasks.isEmpty,
+                    action: onOpenQuickCapture
+                )
+            }
+        }
+        .padding(12)
+        .fluxContentCard(cornerRadius: 14, highlightColor: .accentColor)
+    }
+
+    private func gettingStartedChip(title: String, done: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(done ? .green : .secondary)
+                Text(title)
+                    .font(.caption)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func studyZonesPillBar(_ studyCourses: [CourseSlot]) -> some View {

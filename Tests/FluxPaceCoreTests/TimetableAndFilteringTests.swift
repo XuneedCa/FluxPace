@@ -206,4 +206,43 @@ struct TimetableAndFilteringTests {
         #expect(decoded.syncTimetableToCalendar == true)
         #expect(decoded.hasRequestedCalendarPermissionOnLaunch == true)
     }
+
+    @Test("SchedulingEngine ignores study periods <= 20 minutes while keeping study periods > 20 minutes")
+    func shortStudyPeriodsAreExcludedFromHomeworkWindows() {
+        let thursdayMorning = makeDate(day: 10, hour: 8, minute: 0)
+        let prefs = AppPreferences(
+            bufferMinutes: 5,
+            minimumSlotMinutes: 10,
+            schedulingHorizonDays: 1,
+            useCustomStudyWindows: true,
+            studyWindows: [],
+            avoidTimetableClasses: true,
+            includeStudyPeriodClasses: true,
+            classBufferMinutes: 5
+        )
+
+        let timetable: [CourseSlot] = [
+            // 15m study period -> excluded (<= 20m)
+            CourseSlot(name: "早自习碎片", weekday: 4, startHour: 8, startMinute: 0, endHour: 8, endMinute: 15, isStudyPeriod: true),
+            // Exact 20m boundary -> excluded (<= 20m)
+            CourseSlot(name: "课间自习", weekday: 4, startHour: 10, startMinute: 0, endHour: 10, endMinute: 20, isStudyPeriod: true),
+            // 21m study period -> included (> 20m)
+            CourseSlot(name: "午间小自习", weekday: 4, startHour: 12, startMinute: 30, endHour: 12, endMinute: 51, isStudyPeriod: true),
+            // 150m evening self-study -> included
+            CourseSlot(name: "晚自习", weekday: 4, startHour: 19, startMinute: 0, endHour: 21, endMinute: 30, isStudyPeriod: true)
+        ]
+
+        let slots = SchedulingEngine.computeFreeSlots(
+            from: thursdayMorning,
+            horizonDays: 1,
+            busyBlocks: [],
+            timetable: timetable,
+            preferences: prefs,
+            calendar: fixedCalendar
+        )
+
+        #expect(slots.count == 2)
+        #expect(slots[0].durationMinutes == 21)
+        #expect(slots[1].durationMinutes == 150)
+    }
 }

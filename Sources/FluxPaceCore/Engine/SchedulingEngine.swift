@@ -74,6 +74,8 @@ public struct EarlyFinishEvaluation: Sendable, Hashable {
 /// Pure, deterministic time-block scheduling engine.
 public enum SchedulingEngine {
 
+    public static let minimumSchedulableStudyPeriodMinutes: Int = 20
+
     public static func evaluateEarlyFinish(
         completedTask: FlowTask,
         now: Date,
@@ -173,13 +175,17 @@ public enum SchedulingEngine {
                 }
             }
 
-            // Always include 晚自习 / 自习课 / Study Hall slots as available homework windows when enabled.
+            // Include 晚自习 / 自习课 / Study Hall slots as available homework windows when enabled,
+            // filtering out fragmented study periods <= 20 minutes.
             if preferences.includeStudyPeriodClasses {
                 for course in dayCourses where course.isStudyPeriod {
                     if let cStart = makeDate(on: dayDate, hour: course.startHour, minute: course.startMinute, calendar: calendar),
                        let cEnd = makeDate(on: dayDate, hour: course.endHour, minute: course.endMinute, calendar: calendar),
                        cEnd > cStart {
-                        rawAvailable.append((cStart, cEnd))
+                        let durationMins = Int(cEnd.timeIntervalSince(cStart) / 60.0)
+                        if durationMins > Self.minimumSchedulableStudyPeriodMinutes {
+                            rawAvailable.append((cStart, cEnd))
+                        }
                     }
                 }
             }

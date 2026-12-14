@@ -2,6 +2,30 @@
 
 All notable changes to **FluxPace** (formerly FlowBlock) are documented in this file.
 
+## [v1.5.0] - 2026-12-14
+
+### Fixed
+- **Apple 提醒事项全列表读取与授权修复 (`EventKitRemindersService`)**：
+  - 修复部分 macOS 环境下授权弹窗确认后 `authorizationStatus(for: .reminder)` 未同步更新导致的重复请求权限死循环，在授权成功后记录会话确认状态并执行 `EKEventStore.reset()` 重建与 `refreshSourcesIfNecessary()`。
+  - 修复创建 FluxPace 写入列表时错用 `defaultCalendarForNewEvents`（日历默认账户）导致的写入失败，改为优先使用 `defaultCalendarForNewReminders()?.source` 及有效提醒账户，并在受限时自动回退到默认可写列表。
+  - 改为默认扫描全部 Apple 提醒事项列表并支持在「设置 > 日程与校园同步」逐个勾选排除（`AppPreferences.ignoredReminderListIDs`）；为只读列表引入 `reminderID` 防重复导入保护，并剥离内部 `[FluxPace:...]` 标签以免污染任务备注。
+  - 设置窗口新增底部状态浮层、打开及回到前台自动刷新日历/提醒事项权限，并在授权成功或开启同步开关时立即执行一次双向同步。
+
+### Added
+- **轻量新手引导与 DeepSeek 开放平台接入 (`OnboardingSheet`)**：
+  - 全新启动时自动弹出 3 步轻量引导（连接系统日历/提醒事项 → 设定时段或加载示例数据 → 配置 AI 并按 `⌥ Space` 试记首条任务），支持随时跳过及在菜单/设置重新打开；今日时间轴为空时提供可关闭的 4 项「起步清单」卡片。
+  - 新装默认推荐 **DeepSeek（`deepseek-chat`）**，并在新手引导、设置页 API Key 下方、快速捕获离线提示及 README 提供直达 DeepSeek 开放平台获取 API Key 的入口。
+  - `AIService.analyzeCapture` 面向纯文本模型（如 DeepSeek 与仅支持文本的 OpenAI 兼容端点）补齐携带 Vision OCR 文字的纯文本自动重试，截图捕获不再直接回退离线规则。
+- **GitHub Releases 直连更新检查与自动下载安装 (`GitHubUpdaterService` & `AppUpdateInstaller`)**：
+  - 支持启动静默检查（24 小时冷却）及设置页/菜单手动「检查更新」，基于 SemVer 对比版本号（自动忽略 `-public` / `-campus` 后缀），并按当前版本精准匹配同 Release 下的 Universal 更新包（排除源码压缩包）。
+  - 发现新版本后弹窗展示更新日志，支持 **「跳过此版本」**、**「稍后提醒」** 与 **「立即更新」**（带实时下载进度条、可取消、校验新包 `CFBundleIdentifier` 后自动退出替换 `.app` 并重启；无写权限目录自动降级在访达打开安装包）。
+- **短自习碎片过滤**：
+  - 课表中时长 `≤ 20 分钟` 的自习课不再纳入 `SchedulingEngine` 可排作业时段，今日时间轴同步只把 `> 20 分钟` 的自习课标为可写作业区域。
+- **规格演进与双格式源码分发**：
+  - 在 [SPEC.md](SPEC.md) 与 [spec/capability-map.md](spec/capability-map.md) 中新增 `localization-i18n`（多语言国际化）、`onboarding-ai-guide` 与 `github-auto-updater` 规划，移除不实用的单双周课表轮换。
+  - `scripts/publish_release.sh` 新增导出清理校内默认域名的对外通用版源码 `.tar.gz` 与 `.zip` 双格式包并随 Release 一同上传。
+- **单元测试扩充**：新增 `V15FeaturesTests` 与短自习边界测试，全套 `FluxPaceCoreTests` 扩展至 **8 个 Suite · 41 项测试**。
+
 ## [v1.4.0] - 2026-12-14
 
 ### Added

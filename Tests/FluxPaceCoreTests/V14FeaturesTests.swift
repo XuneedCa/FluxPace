@@ -267,6 +267,148 @@ struct V14FeaturesTests {
         #expect(legacyPrefs.earlyFinishRestBufferMinutes == 5)
         #expect(legacyPrefs.remindersSyncEnabled == false)
         #expect(legacyPrefs.remindersListName == "FluxPace")
+        #expect(legacyPrefs.ignoredReminderListIDs.isEmpty)
         #expect(legacyPrefs.markdownTaskSyncEnabled == false)
+
+        let customPrefs = AppPreferences(ignoredReminderListIDs: ["list-ignored-1", "list-ignored-2"])
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let encodedPrefs = try encoder.encode(customPrefs)
+        let decodedPrefs = try decoder.decode(AppPreferences.self, from: encodedPrefs)
+        #expect(decodedPrefs.ignoredReminderListIDs == ["list-ignored-1", "list-ignored-2"])
+    }
+
+    @Test("RemindersSyncPlanner imports across multiple lists, prevents read-only duplicates, strips tags, and pulls completions")
+    func remindersSyncPlannerMultiListAndDedup() {
+        let existingTaskID = UUID()
+        let readOnlyTaskID = UUID()
+
+        let existingTask = FlowTask(
+            id: existingTaskID,
+            title: "交实验报告",
+            status: .scheduled,
+            reminderID: "rem-existing"
+        )
+        let readOnlyLinkedTask = FlowTask(
+            id: readOnlyTaskID,
+            title: "只读列表待办",
+            notes: "原备注",
+            status: .inbox,
+            reminderID: "rem-readonly-linked"
+        )
+
+        let due = makeDate(day: 15, hour: 18, minute: 0)
+        let snapshots: [ReminderItemSnapshot] = [
+            // Tagged task completed in Apple Reminders -> should pull completion
+            ReminderItemSnapshot(
+                identifier: "rem-existing",
+                calendarIdentifier: "list-default",
+                calendarTitle: "提醒事项",
+                isCalendarWritable: true,
+                title: "交实验报告",
+                notes: "[FluxPace:\(existingTaskID.uuidString)]\n提交 PDF",
+                isCompleted: true,
+                dueDate: due,
+                priority: 1
+            ),
+            // Already imported from a read-only list (cannot write [FluxPace:] tag back) -> must NOT duplicate, and stays incomplete
+            ReminderItemSnapshot(
+                identifier: "rem-readonly-linked",
+                calendarIdentifier: "list-readonly",
+                calendarTitle: "订阅清单",
+                isCalendarWritable: false,
+                title: "只读列表待办",
+                notes: "原备注",
+                isCompleted: false,
+                dueDate: nil,
+                priority: 5
+            ),
+            // Untagged incomplete reminder in another list with accidental stale tag formatting -> imports cleanly
+            ReminderItemSnapshot(
+                identifier: "rem-new-school",
+                calendarIdentifier: "list-school",
+                calendarTitle: "学校",
+                isCalendarWritable: true,
+                title: "  准备数学测验  ",
+                notes: "重点看第三章",
+                isCompleted: false,
+                dueDate: due,
+                priority: 3
+            ),
+            // Untagged completed reminder -> skipped
+            ReminderItemSnapshot(
+                identifier: "rem-done-old",
+                calendarIdentifier: "list-default",
+                calendarTitle: "提醒事项",
+                isCalendarWritable: true,
+                title: "已完成的历史事项",
+                notes: "",
+                isCompleted: true,
+                dueDate: nil,
+                priority: 0
+            ),
+            // Blank title -> skipped
+            ReminderItemSnapshot(
+                identifier: "rem-blank",
+                calendarIdentifier: "list-default",
+                calendarTitle: "提醒事项",
+                isCalendarWritable: true,
+                title: "   ",
+                notes: "",
+                isCompleted: false,
+                dueDate: nil,
+                priority: 0
+            )
+        ]
+
+        let plan = RemindersSyncPlanner.planPull(
+            tasks: [existingTask, readOnlyLinkedTask],
+            snapshots: snapshots
+        )
+
+        #expect(plan.pulledCompletedTaskIDs == [existingTaskID])
+        #expect(plan.importedTasks.count == 1)
+        let imported = plan.importedTasks.first!
+        #expect(imported.title == "准备数学测验")
+        #expect(imported.notes == "重点看第三章")
+        #expect(imported.priority == .high)
+        #expect(imported.deadline == due)
+        #expect(imported.reminderID == "rem-new-school")
+        #expect(plan.matchedSnapshotByTaskID[readOnlyTaskID]?.identifier == "rem-readonly-linked")
+
+        // Completing the read-only linked reminder pulls completion even without [FluxPace:] tag
+        let completedReadOnly = ReminderItemSnapshot(
+            identifier: "rem-readonly-linked",
+            calendarIdentifier: "list-readonly",
+            calendarTitle: "订阅清单",
+            isCalendarWritable: false,
+            title: "只读列表待办",
+            notes: "原备注",
+            isCompleted: true
+        )
+        let plan2 = RemindersSyncPlanner.planPull(
+            tasks: [readOnlyLinkedTask],
+            snapshots: [completedReadOnly]
+        )
+        #expect(plan2.pulledCompletedTaskIDs == [readOnlyTaskID])
+        #expect(plan2.importedTasks.isEmpty)
+
+        // List inclusion filtering
+        let included = RemindersSyncPlanner.filterIncludedListIDs(
+            allListIDs: ["list-default", "list-school", "list-readonly"],
+            ignoredListIDs: ["list-readonly"]
+        )
+        #expect(included == ["list-default", "list-school"])
+
+        // Tag stripping & non-duplicating appendTag / buildNotes
+        let someID = UUID()
+        let taggedOnce = RemindersSyncPlanner.appendTag(taskID: someID, to: "买牛奶")
+        let taggedTwice = RemindersSyncPlanner.appendTag(taskID: someID, to: taggedOnce)
+        #expect(taggedOnce == "[FluxPace:\(someID.uuidString)]\n买牛奶")
+        #expect(taggedTwice == taggedOnce)
+        #expect(RemindersSyncPlanner.stripTag(from: taggedTwice) == "买牛奶")
+
+        let taskWithOldTag = FlowTask(id: someID, title: "写周记", notes: "[FluxPace:\(UUID().uuidString)]\n正文内容")
+        #expect(RemindersSyncPlanner.buildNotes(for: taskWithOldTag) == "[FluxPace:\(someID.uuidString)]\n正文内容")
     }
 }

@@ -643,6 +643,22 @@ public enum OpenAIEndpointPreset: String, Codable, CaseIterable, Sendable, Ident
         }
     }
 
+    public var apiKeysConsoleURL: String? {
+        switch self {
+        case .deepseek: return Self.deepSeekConsoleURL
+        case .openai: return "https://platform.openai.com/api-keys"
+        case .siliconflow: return "https://cloud.siliconflow.cn/account/ak"
+        case .dashscope: return "https://bailian.console.aliyun.com/#/api-key"
+        case .openrouter: return "https://openrouter.ai/settings/keys"
+        case .zhipu: return "https://open.bigmodel.cn/usercenter/apikeys"
+        case .moonshot: return "https://platform.moonshot.cn/console/api-keys"
+        case .groq: return "https://console.groq.com/keys"
+        case .custom: return nil
+        }
+    }
+
+    public static let deepSeekConsoleURL = "https://platform.deepseek.com/api_keys"
+
     public static func matching(baseURL: String) -> OpenAIEndpointPreset {
         let normalized = baseURL
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -719,7 +735,12 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public var earlyFinishRestBufferMinutes: Int
     public var remindersSyncEnabled: Bool
     public var remindersListName: String
+    public var ignoredReminderListIDs: [String]
     public var markdownTaskSyncEnabled: Bool
+    public var hasCompletedOnboarding: Bool
+    public var dismissedGettingStartedCard: Bool
+    public var skippedUpdateVersion: String?
+    public var lastUpdateCheckAt: Date?
 
     public init(
         workStartHour: Int = 9,
@@ -738,9 +759,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         fluxPaceCalendarName: String = "FluxPace",
         ignoredCalendarIDs: [String] = [],
         notesDirectoryPath: String = AppPreferences.defaultNotesDirectory,
-        aiProvider: AIProviderKind = .gemini,
-        aiBaseURL: String = AIProviderKind.gemini.defaultBaseURL,
-        aiModel: String = AIProviderKind.gemini.defaultModel,
+        aiProvider: AIProviderKind = .openAICompatible,
+        aiBaseURL: String = OpenAIEndpointPreset.deepseek.baseURL,
+        aiModel: String = "deepseek-chat",
         autoScheduleOnCapture: Bool = true,
         notificationsEnabled: Bool = true,
         hotKeyPreset: HotKeyPreset = .optionSpace,
@@ -765,7 +786,12 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         earlyFinishRestBufferMinutes: Int = 5,
         remindersSyncEnabled: Bool = false,
         remindersListName: String = "FluxPace",
-        markdownTaskSyncEnabled: Bool = false
+        ignoredReminderListIDs: [String] = [],
+        markdownTaskSyncEnabled: Bool = false,
+        hasCompletedOnboarding: Bool = false,
+        dismissedGettingStartedCard: Bool = false,
+        skippedUpdateVersion: String? = nil,
+        lastUpdateCheckAt: Date? = nil
     ) {
         self.workStartHour = workStartHour
         self.workStartMinute = workStartMinute
@@ -810,7 +836,12 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         self.earlyFinishRestBufferMinutes = max(0, min(30, earlyFinishRestBufferMinutes))
         self.remindersSyncEnabled = remindersSyncEnabled
         self.remindersListName = remindersListName.isEmpty ? "FluxPace" : remindersListName
+        self.ignoredReminderListIDs = ignoredReminderListIDs
         self.markdownTaskSyncEnabled = markdownTaskSyncEnabled
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.dismissedGettingStartedCard = dismissedGettingStartedCard
+        self.skippedUpdateVersion = skippedUpdateVersion
+        self.lastUpdateCheckAt = lastUpdateCheckAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -864,7 +895,12 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         remindersSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .remindersSyncEnabled) ?? false
         let rList = try c.decodeIfPresent(String.self, forKey: .remindersListName) ?? "FluxPace"
         remindersListName = rList.isEmpty ? "FluxPace" : rList
+        ignoredReminderListIDs = try c.decodeIfPresent([String].self, forKey: .ignoredReminderListIDs) ?? []
         markdownTaskSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .markdownTaskSyncEnabled) ?? false
+        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        dismissedGettingStartedCard = try c.decodeIfPresent(Bool.self, forKey: .dismissedGettingStartedCard) ?? false
+        skippedUpdateVersion = try c.decodeIfPresent(String.self, forKey: .skippedUpdateVersion)
+        lastUpdateCheckAt = try c.decodeIfPresent(Date.self, forKey: .lastUpdateCheckAt)
     }
 
     private enum LegacyCodingKeys: String, CodingKey {
@@ -1128,6 +1164,10 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
 
     public var endMinutesFromMidnight: Int {
         endHour * 60 + endMinute
+    }
+
+    public var durationMinutes: Int {
+        max(0, endMinutesFromMidnight - startMinutesFromMidnight)
     }
 
     public var timeRangeString: String {
