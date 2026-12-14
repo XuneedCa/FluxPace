@@ -103,8 +103,11 @@ public enum AppFlavor {
 }
 EOF
 
+rm -f "$SOURCE_DIR/scripts/publish_release.sh"
+
 python3 - "$SOURCE_DIR" << 'PY'
 import os
+import re
 import sys
 
 root = sys.argv[1]
@@ -119,8 +122,8 @@ changelog = os.path.join(root, "CHANGELOG.md")
 if os.path.exists(changelog):
     with open(changelog, "r", encoding="utf-8") as f:
         cl = f.read()
-    cl = cl.replace("`https://sdgj.managebac.cn`", "校内默认 ManageBac 地址")
-    cl = cl.replace("`https://student.hyqzedu.com/`", "校内默认教务系统地址")
+    cl = re.sub(r"`https://[a-z0-9]+\.managebac\.cn`", "校内默认 ManageBac 地址", cl)
+    cl = re.sub(r"`https://student\.[a-z0-9]+\.com/`", "校内默认教务系统地址", cl)
     with open(changelog, "w", encoding="utf-8") as f:
         f.write(cl)
 PY
