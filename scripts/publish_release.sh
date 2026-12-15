@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VER="${1:-1.5.0}"
+VER="${1:-1.6.0}"
 ARCH="${2:-universal}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -29,7 +29,15 @@ swift test --disable-sandbox \
   --filter FluxPaceCoreTests
 
 STAGE_OUT="/tmp/fluxpace-release-$$"
-trap 'rm -rf "$STAGE_OUT"' EXIT
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+cleanup_stage() {
+  if [[ -x "$LSREGISTER" ]]; then
+    "$LSREGISTER" -u "$STAGE_OUT/FluxPace.app" >/dev/null 2>&1 || true
+    "$LSREGISTER" -u "$STAGE_OUT/FluxPace-Campus.app" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$STAGE_OUT"
+}
+trap cleanup_stage EXIT
 rm -rf "$STAGE_OUT" && mkdir -p "$STAGE_OUT"
 
 echo "==> 2/5 Building both editions (v${VER}, arch=${ARCH}) in non-iCloud stage..."
@@ -67,16 +75,20 @@ bash "$ROOT_DIR/scripts/create_dmg.sh" --app "$STAGE_OUT/FluxPace.app" --output 
 bash "$ROOT_DIR/scripts/create_dmg.sh" --app "$STAGE_OUT/FluxPace-Campus.app" --output "$CAMPUS_DMG" --volume-name "FluxPace Campus"
 
 mkdir -p "$ROOT_DIR/build"
+touch "$ROOT_DIR/build/.metadata_never_index"
 for app_name in "FluxPace" "FluxPace-Campus"; do
   rm -rf "$ROOT_DIR/build/${app_name}.app"
   ditto --norsrc "$STAGE_OUT/${app_name}.app" "$ROOT_DIR/build/${app_name}.app"
+  if [[ -x "$LSREGISTER" ]]; then
+    "$LSREGISTER" -u "$ROOT_DIR/build/${app_name}.app" >/dev/null 2>&1 || true
+  fi
 done
 cp -f "$PUBLIC_ZIP" "$CAMPUS_ZIP" "$PUBLIC_DMG" "$CAMPUS_DMG" "$ROOT_DIR/build/"
 
 echo "==> 5/5 Committing, tagging, archiving public source (.tar.gz & .zip), and pushing to GitHub (XuneedCa/FluxPace)..."
 if [[ -n "$(git status --porcelain)" ]]; then
   git add -A
-  git commit -m "release: v${VER} Reminders multi-list fix, onboarding, DeepSeek setup, GitHub auto-updater & <=20m study filter"
+  git commit -m "release: v${VER} Calendar checklist, clear sample data, DeepSeek fast-path, task dependencies & Pomodoro rhythm"
 fi
 
 SOURCE_ROOT_NAME="FluxPace-v${VER}-public-source"

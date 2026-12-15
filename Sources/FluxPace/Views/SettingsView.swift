@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var isTestingConnection = false
     @State private var showResetAlert = false
     @State private var showClearCalendarAlert = false
+    @State private var showClearSampleAlert = false
 
     @State private var selectedOpenAIPreset: OpenAIEndpointPreset = .openai
     @State private var useCustomModelInput: Bool = false
@@ -246,6 +247,21 @@ struct SettingsView: View {
                 Stepper("提前完成后休息缓冲：\(draftPrefs.earlyFinishRestBufferMinutes) 分钟", value: $draftPrefs.earlyFinishRestBufferMinutes, in: 0...30, step: 5)
             }
 
+            Section("番茄钟休息节律") {
+                Toggle("连续专注后提醒休息", isOn: $draftPrefs.pomodoroBreakEnabled)
+                    .onChange(of: draftPrefs.pomodoroBreakEnabled) { _, _ in saveDraft() }
+
+                Stepper("单轮专注时长：\(draftPrefs.pomodoroFocusMinutes) 分钟", value: $draftPrefs.pomodoroFocusMinutes, in: 15...90, step: 5)
+                    .onChange(of: draftPrefs.pomodoroFocusMinutes) { _, _ in saveDraft() }
+
+                Stepper("每次休息时长：\(draftPrefs.pomodoroBreakMinutes) 分钟", value: $draftPrefs.pomodoroBreakMinutes, in: 3...30, step: 1)
+                    .onChange(of: draftPrefs.pomodoroBreakMinutes) { _, _ in saveDraft() }
+
+                Text("连续专注达到设定时长后，会在菜单栏与看板提示你起身休息，也可以继续当前任务。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("macOS 原生系统日历联动 (EventKit)") {
                 HStack {
                     Text("权限状态：\(appState.calendarAuthState.displayName)")
@@ -271,6 +287,51 @@ struct SettingsView: View {
                 )
                 TextField("专用日历名称", text: $draftPrefs.fluxPaceCalendarName)
                     .textFieldStyle(.roundedBorder)
+
+                if appState.calendarAuthState.canReadAndWrite {
+                    HStack {
+                        Text("读取忙碌日程（默认全部读取，取消勾选可排除）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("刷新日历") {
+                            appState.refreshCalendarState()
+                        }
+                        .controlSize(.mini)
+                    }
+
+                    if appState.availableCalendars.isEmpty {
+                        Text("没有读取到系统日历")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(appState.availableCalendars) { cal in
+                            Toggle(isOn: Binding(
+                                get: { !draftPrefs.ignoredCalendarIDs.contains(cal.id) },
+                                set: { included in
+                                    if included {
+                                        draftPrefs.ignoredCalendarIDs.removeAll { $0 == cal.id }
+                                    } else if !draftPrefs.ignoredCalendarIDs.contains(cal.id) {
+                                        draftPrefs.ignoredCalendarIDs.append(cal.id)
+                                    }
+                                    saveDraft()
+                                }
+                            )) {
+                                HStack(spacing: 6) {
+                                    Text(cal.title)
+                                    Text(cal.sourceTitle)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    if !cal.isWritable {
+                                        Text("只读")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 HStack {
                     Button("清空日历日程", role: .destructive) {
@@ -574,8 +635,22 @@ struct SettingsView: View {
                             appState.loadSampleTimetableData()
                         }
                         .fluxGlassButton(prominent: false)
+
+                        Button("清除示例数据", role: .destructive) {
+                            showClearSampleAlert = true
+                        }
+                        .fluxGlassButton(prominent: false)
+                        .disabled(!appState.hasSampleData)
                     }
                     .controlSize(.small)
+                    .alert("清除示例数据？", isPresented: $showClearSampleAlert) {
+                        Button("取消", role: .cancel) {}
+                        Button("清除示例", role: .destructive) {
+                            appState.clearSampleData()
+                        }
+                    } message: {
+                        Text("只移除内置示例任务、示例笔记、示例课表、IB 示例 DDL 和示例耗时记录，你的个人数据会全部保留。")
+                    }
 
                     Button("重置时间校准记录", role: .destructive) {
                         showResetAlert = true

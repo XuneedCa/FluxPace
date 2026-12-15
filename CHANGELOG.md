@@ -2,6 +2,25 @@
 
 All notable changes to **FluxPace** (formerly FlowBlock) are documented in this file.
 
+## [v1.6.0] - 2026-12-15
+
+### Added
+- **任务前置依赖与拓扑调度 (`SchedulingEngine` & `TasksView`)**：
+  - `FlowTask` 新增向后兼容字段 `dependsOnTaskIDs`，支持在「任务池」展开卡片查看前置状态（`等 N 项前置 / 前置已完成`）及添加/移除前置任务。
+  - 调度引擎自动识别依赖图并传递下游紧急度，采用拓扑排序确保前置任务永远先于后置任务排期（且起始时间不早于前置结束时间 + 缓冲），内置循环依赖检测与前置未排入时的级联顺延保护，并保留被跳过时段的前段空闲窗口。
+- **番茄钟连续专注与休息节律 (`PomodoroRhythm` & `SettingsView` / `MenuBarView` / `DashboardView`)**：
+  - 支持在「偏好设置 > 日程与校园同步」开启休息节律并自定义单轮专注时长（`15–90m`，默认 `25m`）与休息时长（`3–30m`，默认 `5m`）。
+  - 连续专注到达阈值后发送系统通知并在菜单栏与主看板弹出柔和休息提示条（支持「开始休息 / 继续当前任务」），休息期间菜单栏实时显示休息倒计时并在结束时温和提醒回归。
+- **系统日历筛选列表与一键清除示例数据 (`SettingsView` / `OnboardingSheet` / `SampleDataCatalog`)**：
+  - 在「设置 > 日程与校园同步」新增系统日历勾选列表（绑定 `ignoredCalendarIDs`，展示日历来源与只读状态）及「刷新日历」按钮。
+  - 新增 `SampleDataCatalog` 与「清除示例数据」操作，精准移除内置示例（同时兼容旧版示例记录），安全保留个人任务、笔记、课表、DDL 与耗时校准记录。
+
+### Fixed & Improved
+- **系统日历 EventKit 会话韧性 (`EventKitCalendarService`)**：参照提醒事项同步的修复策略，补充 `hasConfirmedSessionAccess` 状态与空日历自动 `EKEventStore.reset()` / 重建及 `refreshSourcesIfNecessary()` 刷新，避免刚授权时读不到日历列表。
+- **DeepSeek 课表与 ManageBac 网页提取提速 (`AIService`)**：`extractTimetableFromWebpage` 与 `extractManageBacDDLs` 针对 `api.deepseek.com` 直接跳过无效 `image_url` 请求，并将稀疏网页中由本地 Vision OCR 提取的文本主动拼入提示词。
+- **构建防 Launchpad / Apps 重复注册**：`build_app.sh`、`create_dmg.sh` 与 `publish_release.sh` 在清理 `/tmp` 暂存 `.app` 与生成本地 `build/` 产物时自动调用 `lsregister -u` 注销临时路径，并为 `build/` 写入 `.metadata_never_index`。
+- **单元测试扩充**：新增 `V16FeaturesTests`（涵盖示例清理、DeepSeek 直走纯文本、依赖调度与循环校验、番茄钟节律与向后兼容解码），全套 `FluxPaceCoreTests` 扩展至 **9 个 Suite · 46 项测试**。
+
 ## [v1.5.0] - 2026-12-14
 
 ### Fixed

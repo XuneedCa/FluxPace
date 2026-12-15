@@ -94,6 +94,49 @@ struct DashboardView: View {
             }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
+                    if appState.pomodoroState.isOnBreak {
+                        HStack(spacing: 10) {
+                            Image(systemName: "cup.and.saucer.fill")
+                                .foregroundStyle(.teal)
+                            Text("休息中 · \(FlowFormatters.countdownString(remainingSeconds: appState.pomodoroState.breakRemainingSeconds))")
+                                .font(.caption.weight(.medium).monospacedDigit())
+                            Button("继续专注") {
+                                appState.endPomodoroBreak(resumePreviousTask: true)
+                            }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
+                            Button("结束休息") {
+                                appState.endPomodoroBreak(resumePreviousTask: false)
+                            }
+                            .fluxGlassButton(prominent: false)
+                            .controlSize(.small)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .fluxGlassSurface(cornerRadius: 999)
+                    } else if appState.pomodoroState.pendingBreakPrompt {
+                        HStack(spacing: 10) {
+                            Image(systemName: "cup.and.saucer")
+                                .foregroundStyle(.orange)
+                            Text("已连续专注 \(appState.preferences.pomodoroFocusMinutes) 分钟，要休息 \(appState.preferences.pomodoroBreakMinutes) 分钟吗？")
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Button("开始休息") {
+                                appState.startPomodoroBreak()
+                            }
+                            .fluxGlassButton(prominent: true)
+                            .controlSize(.small)
+                            Button("继续当前任务") {
+                                appState.skipPomodoroBreak()
+                            }
+                            .fluxGlassButton(prominent: false)
+                            .controlSize(.small)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .fluxGlassSurface(cornerRadius: 999)
+                    }
+
                     if let prompt = appState.pendingEarlyFinishPrompt {
                         HStack(spacing: 10) {
                             Image(systemName: "forward.fill")

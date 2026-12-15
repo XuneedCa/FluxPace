@@ -236,6 +236,14 @@ struct OnboardingSheet: View {
                         sampleLoadedFeedback = "已加载示例周课表与晚自习时段"
                     }
                     .fluxGlassButton(prominent: false)
+
+                    if appState.hasSampleData {
+                        Button("清除示例数据", role: .destructive) {
+                            appState.clearSampleData()
+                            sampleLoadedFeedback = "已清除示例数据"
+                        }
+                        .fluxGlassButton(prominent: false)
+                    }
                 }
                 .controlSize(.small)
 

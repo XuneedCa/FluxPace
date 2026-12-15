@@ -51,7 +51,8 @@ public enum CalendarServiceError: LocalizedError, Sendable {
 
 @MainActor
 public final class EventKitCalendarService: CalendarServiceProtocol {
-    private let store = EKEventStore()
+    private var store = EKEventStore()
+    private var hasConfirmedSessionAccess = false
     private static let managedTagPrefix = "[FluxPace:"
     private static let timetableTagPrefix = "[FluxPaceCourse:"
     private static let legacyTagPrefix = "[FlowBlock:"
@@ -59,7 +60,11 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
     public init() {}
 
     public var authorizationState: CalendarAuthorizationState {
-        switch EKEventStore.authorizationStatus(for: .event) {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if status == .fullAccess || hasConfirmedSessionAccess {
+            return .fullAccess
+        }
+        switch status {
         case .notDetermined:
             return .notDetermined
         case .fullAccess:
@@ -77,15 +82,24 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
 
     public func requestAccess() async -> Bool {
         do {
-            return try await store.requestFullAccessToEvents()
+            let granted = try await store.requestFullAccessToEvents()
+            hasConfirmedSessionAccess = granted
+            if granted {
+                store.reset()
+                store = EKEventStore()
+                store.refreshSourcesIfNecessary()
+            }
+            return granted
         } catch {
+            hasConfirmedSessionAccess = false
             return false
         }
     }
 
     public func listCalendars() -> [CalendarSummary] {
         guard authorizationState.canReadAndWrite else { return [] }
-        return store.calendars(for: .event).map { cal in
+        store.refreshSourcesIfNecessary()
+        return fetchEventCalendars().map { cal in
             CalendarSummary(
                 id: cal.calendarIdentifier,
                 title: cal.title,
@@ -99,7 +113,8 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
     public func fetchBusyBlocks(from start: Date, to end: Date, ignoredCalendarIDs: Set<String>) -> [CalendarBusyBlock] {
         guard authorizationState.canReadAndWrite else { return [] }
 
-        let calendars = store.calendars(for: .event).filter { !ignoredCalendarIDs.contains($0.calendarIdentifier) }
+        store.refreshSourcesIfNecessary()
+        let calendars = fetchEventCalendars().filter { !ignoredCalendarIDs.contains($0.calendarIdentifier) }
         guard !calendars.isEmpty else { return [] }
 
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
@@ -199,7 +214,7 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
         let cleanupEnd = cal.date(byAdding: .day, value: spanDays + 2, to: todayStart) ?? todayStart
 
         // Clear previously synced timetable blocks across writable calendars (even if calendar name changed).
-        let writableCalendars = store.calendars(for: .event).filter(\.allowsContentModifications)
+        let writableCalendars = fetchEventCalendars().filter(\.allowsContentModifications)
         var removedAny = false
         if !writableCalendars.isEmpty {
             let cleanupPredicate = store.predicateForEvents(withStart: cleanupStart, end: cleanupEnd, calendars: writableCalendars)
@@ -272,7 +287,7 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
         let windowStart = cal.date(byAdding: .day, value: -365, to: now) ?? now
         let windowEnd = cal.date(byAdding: .day, value: 365, to: now) ?? now
 
-        let writableCalendars = store.calendars(for: .event).filter(\.allowsContentModifications)
+        let writableCalendars = fetchEventCalendars().filter(\.allowsContentModifications)
         guard !writableCalendars.isEmpty else { return 0 }
 
         let predicate = store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: writableCalendars)
@@ -304,8 +319,19 @@ public final class EventKitCalendarService: CalendarServiceProtocol {
 
     // MARK: - Private Helpers
 
+    private func fetchEventCalendars() -> [EKCalendar] {
+        let initial = store.calendars(for: .event)
+        if initial.isEmpty && authorizationState.canReadAndWrite {
+            store.reset()
+            store = EKEventStore()
+            store.refreshSourcesIfNecessary()
+            return store.calendars(for: .event)
+        }
+        return initial
+    }
+
     private func ensureFluxPaceCalendar(named name: String) throws -> EKCalendar {
-        if let existing = store.calendars(for: .event).first(where: { $0.title == name && $0.allowsContentModifications }) {
+        if let existing = fetchEventCalendars().first(where: { $0.title == name && $0.allowsContentModifications }) {
             return existing
         }
 

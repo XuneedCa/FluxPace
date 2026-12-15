@@ -253,11 +253,13 @@ public enum SchedulingEngine {
         var usedDaysByGroup: [UUID: Set<Date>] = [:]
         var lastEndByGroup: [UUID: Date] = [:]
 
-        // Protect any currently running task's window and record its group's occupied day.
+        // Protect any currently running task's window and record its group's occupied day & end time.
+        var scheduledEndByTaskID: [UUID: Date] = [:]
         for task in tasks where task.status == .inProgress {
             let start = task.scheduledStart ?? now
             let fallbackEnd = now.addingTimeInterval(TimeInterval(max(15, task.calibratedMinutes) * 60))
             let end = max(task.scheduledEnd ?? fallbackEnd, now.addingTimeInterval(15 * 60))
+            scheduledEndByTaskID[task.id] = end
             if let groupID = task.parentGroupID {
                 usedDaysByGroup[groupID, default: []].insert(calendar.startOfDay(for: start))
                 if let existingEnd = lastEndByGroup[groupID] {
@@ -289,25 +291,48 @@ public enum SchedulingEngine {
             calendar: calendar
         )
 
-        let candidates = tasks
-            .filter { $0.status == .inbox || $0.status == .scheduled }
-            .sorted { lhs, rhs in
-                compareUrgency(lhs, rhs, now: now, calendar: calendar)
-            }
+        let taskByID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        let rawCandidates = tasks.filter { $0.status == .inbox || $0.status == .scheduled }
+        let (orderedCandidates, cyclicTaskIDs) = sortCandidatesRespectingDependencies(rawCandidates, now: now, calendar: calendar)
 
         var assignments: [ScheduleAssignment] = []
         var unscheduledIDs: [UUID] = []
+        var unscheduledSet: Set<UUID> = []
         let bufferSeconds = TimeInterval(preferences.bufferMinutes * 60)
 
-        for task in candidates {
+        for task in orderedCandidates {
             let groupUsedDays = task.parentGroupID.flatMap { usedDaysByGroup[$0] } ?? []
-            let earliestStart = task.parentGroupID.flatMap { lastEndByGroup[$0] }
+            let groupEarliestStart = task.parentGroupID.flatMap { lastEndByGroup[$0] }
+
+            let activePrereqs = task.dependsOnTaskIDs.compactMap { prereqID -> FlowTask? in
+                guard !cyclicTaskIDs.contains(prereqID),
+                      let prereq = taskByID[prereqID],
+                      prereq.status != .completed,
+                      prereq.status != .archived else {
+                    return nil
+                }
+                return prereq
+            }
+
+            // If any active prerequisite failed to schedule, defer its dependents as well so order never inverts.
+            if activePrereqs.contains(where: { unscheduledSet.contains($0.id) || scheduledEndByTaskID[$0.id] == nil }) {
+                unscheduledIDs.append(task.id)
+                unscheduledSet.insert(task.id)
+                continue
+            }
+
+            let prereqEarliestStart = activePrereqs
+                .compactMap { scheduledEndByTaskID[$0.id]?.addingTimeInterval(bufferSeconds) }
+                .max()
+
+            let earliestStart = [groupEarliestStart, prereqEarliestStart].compactMap { $0 }.max()
 
             if let selection = selectBestSlot(
                 for: task,
                 in: freeSlots,
                 usedDaysForGroup: groupUsedDays,
-                earliestStartForGroup: earliestStart,
+                earliestStart: earliestStart,
+                hasActivePrerequisite: !activePrereqs.isEmpty,
                 calibration: calibration,
                 preferences: preferences,
                 now: now,
@@ -315,7 +340,7 @@ public enum SchedulingEngine {
             ) {
                 let slotIndex = selection.slotIndex
                 let chosenSlot = freeSlots[slotIndex]
-                let blockStart = chosenSlot.start
+                let blockStart = selection.start
                 let blockEnd = blockStart.addingTimeInterval(TimeInterval(selection.allocatedMinutes * 60))
 
                 assignments.append(
@@ -328,6 +353,7 @@ public enum SchedulingEngine {
                     )
                 )
 
+                scheduledEndByTaskID[task.id] = blockEnd
                 if let groupID = task.parentGroupID {
                     usedDaysByGroup[groupID, default: []].insert(calendar.startOfDay(for: blockStart))
                     lastEndByGroup[groupID] = blockEnd
@@ -335,12 +361,22 @@ public enum SchedulingEngine {
 
                 let consumedEnd = min(chosenSlot.end, blockEnd.addingTimeInterval(bufferSeconds))
                 freeSlots.remove(at: slotIndex)
-                let remaining = TimeIntervalSlot(start: consumedEnd, end: chosenSlot.end)
-                if remaining.durationMinutes >= preferences.minimumSlotMinutes {
-                    freeSlots.insert(remaining, at: slotIndex)
+
+                var insertOffset = slotIndex
+                if blockStart > chosenSlot.start {
+                    let leading = TimeIntervalSlot(start: chosenSlot.start, end: blockStart)
+                    if leading.durationMinutes >= preferences.minimumSlotMinutes {
+                        freeSlots.insert(leading, at: insertOffset)
+                        insertOffset += 1
+                    }
+                }
+                let trailing = TimeIntervalSlot(start: consumedEnd, end: chosenSlot.end)
+                if trailing.durationMinutes >= preferences.minimumSlotMinutes {
+                    freeSlots.insert(trailing, at: insertOffset)
                 }
             } else {
                 unscheduledIDs.append(task.id)
+                unscheduledSet.insert(task.id)
             }
         }
 
@@ -360,10 +396,121 @@ public enum SchedulingEngine {
         )
     }
 
+    // MARK: - Task Prerequisite Dependency Helpers
+
+    public static func wouldCreateDependencyCycle(
+        taskID: UUID,
+        proposedPrerequisiteID: UUID,
+        in tasks: [FlowTask]
+    ) -> Bool {
+        if taskID == proposedPrerequisiteID { return true }
+        let byID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        var visited: Set<UUID> = []
+        var stack: [UUID] = [proposedPrerequisiteID]
+
+        while let currentID = stack.popLast() {
+            if currentID == taskID { return true }
+            guard visited.insert(currentID).inserted,
+                  let current = byID[currentID] else { continue }
+            for depID in current.dependsOnTaskIDs {
+                stack.append(depID)
+            }
+        }
+        return false
+    }
+
+    public static func unfinishedPrerequisites(for task: FlowTask, in tasks: [FlowTask]) -> [FlowTask] {
+        let byID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        return task.dependsOnTaskIDs.compactMap { id in
+            guard let prereq = byID[id],
+                  prereq.status != .completed,
+                  prereq.status != .archived else {
+                return nil
+            }
+            return prereq
+        }
+    }
+
+    private static func sortCandidatesRespectingDependencies(
+        _ candidates: [FlowTask],
+        now: Date,
+        calendar: Calendar
+    ) -> (ordered: [FlowTask], cyclicIDs: Set<UUID>) {
+        guard !candidates.isEmpty else { return ([], []) }
+
+        let byID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
+        let candidateIDs = Set(byID.keys)
+
+        var dependentsByPrereq: [UUID: [UUID]] = [:]
+        var inDegree: [UUID: Int] = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, 0) })
+
+        for task in candidates {
+            for prereqID in task.dependsOnTaskIDs where candidateIDs.contains(prereqID) && prereqID != task.id {
+                dependentsByPrereq[prereqID, default: []].append(task.id)
+                inDegree[task.id, default: 0] += 1
+            }
+        }
+
+        // Propagate downstream urgency up to prerequisites so urgent deliverables lift their blockers.
+        var memoUrgency: [UUID: Int] = [:]
+        var activeStack: Set<UUID> = []
+        func effectiveUrgency(_ id: UUID) -> Int {
+            if let cached = memoUrgency[id] { return cached }
+            guard let task = byID[id], activeStack.insert(id).inserted else { return 0 }
+            var best = urgencyScore(for: task, now: now)
+            for depID in dependentsByPrereq[id] ?? [] {
+                best = max(best, effectiveUrgency(depID))
+            }
+            activeStack.remove(id)
+            memoUrgency[id] = best
+            return best
+        }
+        for id in candidateIDs {
+            _ = effectiveUrgency(id)
+        }
+
+        var ready = candidates.filter { (inDegree[$0.id] ?? 0) == 0 }
+        var ordered: [FlowTask] = []
+        ordered.reserveCapacity(candidates.count)
+
+        let compareCandidates: (FlowTask, FlowTask) -> Bool = { lhs, rhs in
+            let lEff = memoUrgency[lhs.id] ?? urgencyScore(for: lhs, now: now)
+            let rEff = memoUrgency[rhs.id] ?? urgencyScore(for: rhs, now: now)
+            if lEff != rEff { return lEff > rEff }
+            return compareUrgency(lhs, rhs, now: now, calendar: calendar)
+        }
+
+        while !ready.isEmpty {
+            ready.sort(by: compareCandidates)
+            let next = ready.removeFirst()
+            ordered.append(next)
+
+            for depID in dependentsByPrereq[next.id] ?? [] {
+                inDegree[depID, default: 0] -= 1
+                if inDegree[depID] == 0, let depTask = byID[depID] {
+                    ready.append(depTask)
+                }
+            }
+        }
+
+        var cyclicIDs: Set<UUID> = []
+        if ordered.count < candidates.count {
+            let placedIDs = Set(ordered.map(\.id))
+            let remaining = candidates
+                .filter { !placedIDs.contains($0.id) }
+                .sorted(by: compareCandidates)
+            cyclicIDs = Set(remaining.map(\.id))
+            ordered.append(contentsOf: remaining)
+        }
+
+        return (ordered, cyclicIDs)
+    }
+
     // MARK: - Slot Scoring & Selection
 
     private struct SlotSelection {
         let slotIndex: Int
+        let start: Date
         let allocatedMinutes: Int
         let calibratedMinutes: Int
         let reason: String
@@ -374,7 +521,8 @@ public enum SchedulingEngine {
         for task: FlowTask,
         in slots: [TimeIntervalSlot],
         usedDaysForGroup: Set<Date>,
-        earliestStartForGroup: Date?,
+        earliestStart: Date?,
+        hasActivePrerequisite: Bool,
         calibration: CalibrationSnapshot,
         preferences: AppPreferences,
         now: Date,
@@ -387,7 +535,8 @@ public enum SchedulingEngine {
             for: task,
             in: slots,
             usedDaysForGroup: usedDaysForGroup,
-            earliestStartForGroup: earliestStartForGroup,
+            earliestStart: earliestStart,
+            hasActivePrerequisite: hasActivePrerequisite,
             enforceDistinctDay: task.mustSpreadAcrossDistinctDays,
             calibration: calibration,
             preferences: preferences,
@@ -403,7 +552,8 @@ public enum SchedulingEngine {
                 for: task,
                 in: slots,
                 usedDaysForGroup: usedDaysForGroup,
-                earliestStartForGroup: earliestStartForGroup,
+                earliestStart: earliestStart,
+                hasActivePrerequisite: hasActivePrerequisite,
                 enforceDistinctDay: false,
                 calibration: calibration,
                 preferences: preferences,
@@ -419,7 +569,8 @@ public enum SchedulingEngine {
         for task: FlowTask,
         in slots: [TimeIntervalSlot],
         usedDaysForGroup: Set<Date>,
-        earliestStartForGroup: Date?,
+        earliestStart: Date?,
+        hasActivePrerequisite: Bool,
         enforceDistinctDay: Bool,
         calibration: CalibrationSnapshot,
         preferences: AppPreferences,
@@ -431,17 +582,18 @@ public enum SchedulingEngine {
         var best: SlotSelection?
 
         for (index, slot) in slots.enumerated() {
-            let slotDay = calendar.startOfDay(for: slot.start)
+            let effectiveStart = earliestStart.map { max(slot.start, $0) } ?? slot.start
+            guard slot.end > effectiveStart else { continue }
+            let availableMinutes = Int(slot.end.timeIntervalSince(effectiveStart) / 60.0)
+            guard availableMinutes >= preferences.minimumSlotMinutes else { continue }
+
+            let slotDay = calendar.startOfDay(for: effectiveStart)
 
             if enforceDistinctDay && usedDaysForGroup.contains(slotDay) {
                 continue
             }
 
-            if let earliestStartForGroup, slot.start < earliestStartForGroup {
-                continue
-            }
-
-            let bucket = TimeBucket.from(date: slot.start, calendar: calendar)
+            let bucket = TimeBucket.from(date: effectiveStart, calendar: calendar)
             let calibrated = AdaptiveEstimator.calibratedDuration(
                 rawMinutes: task.rawEstimatedMinutes,
                 category: task.category,
@@ -450,11 +602,11 @@ public enum SchedulingEngine {
             )
 
             let allocated: Int
-            if slot.durationMinutes >= calibrated {
+            if availableMinutes >= calibrated {
                 allocated = calibrated
-            } else if calibrated > 90 && slot.durationMinutes >= max(30, preferences.minimumSlotMinutes) {
+            } else if calibrated > 90 && availableMinutes >= max(30, preferences.minimumSlotMinutes) {
                 // Allow large tasks (>90m) to fit partially into substantial gaps if no full slot exists.
-                allocated = slot.durationMinutes
+                allocated = availableMinutes
             } else {
                 continue
             }
@@ -474,7 +626,7 @@ public enum SchedulingEngine {
 
             // Deadline awareness.
             if let deadline = task.deadline {
-                let blockEnd = slot.start.addingTimeInterval(TimeInterval(allocated * 60))
+                let blockEnd = effectiveStart.addingTimeInterval(TimeInterval(allocated * 60))
                 if blockEnd <= deadline {
                     score += 24.0
                 } else {
@@ -500,7 +652,7 @@ public enum SchedulingEngine {
             }
 
             // Slight anti-fragmentation preference for tight/clean leading fit.
-            let leftover = slot.durationMinutes - allocated
+            let leftover = availableMinutes - allocated
             if leftover == 0 || leftover >= preferences.minimumSlotMinutes + preferences.bufferMinutes {
                 score += 6.0
             } else {
@@ -516,15 +668,16 @@ public enum SchedulingEngine {
                 bucket: bucket,
                 category: task.category,
                 multiplier: catMultiplier,
-                splitFit: allocated < calibrated
+                splitFit: allocated < calibrated,
+                hasActivePrerequisite: hasActivePrerequisite
             )
 
             if let currentBest = best {
                 if score > currentBest.score {
-                    best = SlotSelection(slotIndex: index, allocatedMinutes: allocated, calibratedMinutes: calibrated, reason: reason, score: score)
+                    best = SlotSelection(slotIndex: index, start: effectiveStart, allocatedMinutes: allocated, calibratedMinutes: calibrated, reason: reason, score: score)
                 }
             } else {
-                best = SlotSelection(slotIndex: index, allocatedMinutes: allocated, calibratedMinutes: calibrated, reason: reason, score: score)
+                best = SlotSelection(slotIndex: index, start: effectiveStart, allocatedMinutes: allocated, calibratedMinutes: calibrated, reason: reason, score: score)
             }
         }
 
@@ -536,7 +689,8 @@ public enum SchedulingEngine {
         bucket: TimeBucket,
         category: TaskCategory,
         multiplier: Double,
-        splitFit: Bool
+        splitFit: Bool,
+        hasActivePrerequisite: Bool
     ) -> String {
         var prefix = "\(bucket.shortName)时段"
         if let idx = task.sessionIndex, let total = task.totalSessions, total > 1 {
@@ -546,8 +700,9 @@ public enum SchedulingEngine {
         let multText = abs(multiplier - 1.0) >= 0.05
             ? String(format: " · %@系数 %.2f×", category.displayName, multiplier)
             : ""
+        let prereqText = hasActivePrerequisite ? " · 按前置顺序" : ""
         let splitText = splitFit ? " · 先开个头" : ""
-        return "\(prefix)\(multText)\(splitText)"
+        return "\(prefix)\(multText)\(prereqText)\(splitText)"
     }
 
     private static func computeDynamicHorizon(

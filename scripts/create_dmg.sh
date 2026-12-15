@@ -51,6 +51,10 @@ cleanup() {
   if mount | grep -q "on $MOUNT_POINT "; then
     hdiutil detach "$MOUNT_POINT" -force >/dev/null 2>&1 || true
   fi
+  local lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  if [[ -x "$lsregister" && -d "$STAGE_DIR/$APP_BASENAME" ]]; then
+    "$lsregister" -u "$STAGE_DIR/$APP_BASENAME" >/dev/null 2>&1 || true
+  fi
   rm -rf "$STAGE_DIR" "$RW_DMG"
 }
 trap cleanup EXIT

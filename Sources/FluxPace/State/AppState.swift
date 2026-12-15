@@ -25,6 +25,7 @@ public final class AppState {
     public var remindersAuthState: CalendarAuthorizationState = .notDetermined
     public var statusBanner: StatusBanner?
     public var pendingEarlyFinishPrompt: EarlyFinishPrompt?
+    public var pomodoroState: PomodoroRhythmState = PomodoroRhythmState()
     public var isAnalyzingCapture: Bool = false
     public var isSyncingManageBac: Bool = false
     public var isSyncingTimetable: Bool = false
@@ -55,6 +56,7 @@ public final class AppState {
 
     private var timer: Timer?
     private var lastTickDate: Date?
+    private var taskIDBeforeBreak: UUID?
     private var manageBacSyncTimer: Timer?
     private var updateDownloadTask: Task<Void, Never>?
 
@@ -138,6 +140,9 @@ public final class AppState {
     }
 
     public var menuBarSymbol: String {
+        if pomodoroState.isOnBreak {
+            return "cup.and.saucer.fill"
+        }
         if let _ = activeTask, isTimerRunning {
             return activeRemainingSeconds < 0 ? "timer.circle.fill" : "play.circle.fill"
         }
@@ -148,6 +153,10 @@ public final class AppState {
     }
 
     public var menuBarTitle: String {
+        if pomodoroState.isOnBreak {
+            let clock = FlowFormatters.countdownString(remainingSeconds: pomodoroState.breakRemainingSeconds)
+            return " 休息 · \(clock)"
+        }
         if let task = activeTask {
             let shortTitle = String(task.title.prefix(10))
             let clock = FlowFormatters.countdownString(remainingSeconds: activeRemainingSeconds)
@@ -212,7 +221,7 @@ public final class AppState {
     }
 
     public var currentAppVersionString: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.6.0"
     }
 
     public var hasConfiguredAIKey: Bool {
@@ -537,6 +546,8 @@ public final class AppState {
     // MARK: - Focus Execution & Anti-Procrastination Controls
 
     public func startFocus(taskID: UUID) {
+        pomodoroState.endBreakEarly()
+        taskIDBeforeBreak = nil
         if let currentID = activeTaskID, currentID != taskID {
             pauseFocus()
             if let oldIdx = tasks.firstIndex(where: { $0.id == currentID }), tasks[oldIdx].status == .inProgress {
@@ -572,6 +583,8 @@ public final class AppState {
     }
 
     public func resumeFocus() {
+        pomodoroState.endBreakEarly()
+        taskIDBeforeBreak = nil
         guard activeTaskID != nil else {
             if let next = focusCandidateTask {
                 startFocus(taskID: next.id)
@@ -581,6 +594,34 @@ public final class AppState {
         isTimerRunning = true
         lastTickDate = Date()
         startTimerLoop()
+    }
+
+    public func startPomodoroBreak() {
+        let resumeTarget = activeTaskID
+        if isTimerRunning {
+            pauseFocus()
+        }
+        taskIDBeforeBreak = resumeTarget
+        pomodoroState.startBreak(breakMinutes: preferences.pomodoroBreakMinutes)
+        lastTickDate = Date()
+        startTimerLoop()
+    }
+
+    public func skipPomodoroBreak() {
+        pomodoroState.snoozeBreakPrompt()
+    }
+
+    public func endPomodoroBreak(resumePreviousTask: Bool = true) {
+        pomodoroState.endBreakEarly()
+        let resumeTarget = taskIDBeforeBreak ?? activeTaskID
+        taskIDBeforeBreak = nil
+        if !isTimerRunning {
+            stopTimerLoop()
+        }
+        if resumePreviousTask, let resumeTarget,
+           tasks.contains(where: { $0.id == resumeTarget && $0.status != .completed && $0.status != .archived }) {
+            startFocus(taskID: resumeTarget)
+        }
     }
 
     public func extendTask(taskID: UUID, byMinutes minutes: Int = 15) {
@@ -748,15 +789,37 @@ public final class AppState {
         syncTasksToCalendarIfEnabled()
     }
 
+    public func toggleTaskDependency(taskID: UUID, prerequisiteID: UUID) {
+        guard let idx = tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        if tasks[idx].dependsOnTaskIDs.contains(prerequisiteID) {
+            tasks[idx].dependsOnTaskIDs.removeAll { $0 == prerequisiteID }
+        } else {
+            if SchedulingEngine.wouldCreateDependencyCycle(taskID: taskID, proposedPrerequisiteID: prerequisiteID, in: tasks) {
+                showBanner("不能循环设为前置任务，请改选其他任务", style: .warning)
+                return
+            }
+            tasks[idx].dependsOnTaskIDs.append(prerequisiteID)
+        }
+        tasks[idx].updatedAt = Date()
+        persistence.saveTasks(tasks)
+        rescheduleAll(fromNow: true, showFeedback: false)
+    }
+
     public func deleteTask(id: UUID) {
         if activeTaskID == id {
             pauseFocus()
             activeTaskID = nil
         }
+        if taskIDBeforeBreak == id {
+            taskIDBeforeBreak = nil
+        }
         if let task = tasks.first(where: { $0.id == id }), let eventID = task.calendarEventID {
             calendarService.removeEvent(identifier: eventID)
         }
         tasks.removeAll { $0.id == id }
+        for idx in tasks.indices where tasks[idx].dependsOnTaskIDs.contains(id) {
+            tasks[idx].dependsOnTaskIDs.removeAll { $0 == id }
+        }
         persistence.saveTasks(tasks)
         syncTasksToCalendarIfEnabled()
     }
@@ -780,20 +843,74 @@ public final class AppState {
         showBanner("已重置时间校准记录", style: .info)
     }
 
+    public var hasSampleData: Bool {
+        SampleDataCatalog.hasAnySampleData(
+            tasks: tasks,
+            notes: notes,
+            completions: completions,
+            manageBacItems: manageBacItems,
+            timetable: timetable
+        )
+    }
+
+    public func clearSampleData() {
+        let result = SampleDataCatalog.removeSampleData(
+            tasks: tasks,
+            notes: notes,
+            completions: completions,
+            manageBacItems: manageBacItems,
+            timetable: timetable
+        )
+        guard result.totalRemoved > 0 else {
+            showBanner("当前没有示例数据", style: .info)
+            return
+        }
+
+        if let activeID = activeTaskID, result.removedTaskIDs.contains(activeID) {
+            pauseFocus()
+            activeTaskID = nil
+        }
+        if let beforeBreakID = taskIDBeforeBreak, result.removedTaskIDs.contains(beforeBreakID) {
+            taskIDBeforeBreak = nil
+        }
+        for task in tasks where result.removedTaskIDs.contains(task.id) {
+            if let eventID = task.calendarEventID {
+                calendarService.removeEvent(identifier: eventID)
+            }
+        }
+
+        tasks = result.remainingTasks
+        notes = result.remainingNotes
+        completions = result.remainingCompletions
+        manageBacItems = result.remainingManageBacItems
+        timetable = result.remainingTimetable
+        calibration = AdaptiveEstimator.analyze(records: completions)
+
+        persistence.saveTasks(tasks)
+        persistence.saveNotes(notes)
+        persistence.saveCompletions(completions)
+        persistence.saveManageBacItems(manageBacItems)
+        persistence.saveTimetable(timetable)
+
+        rescheduleAll(fromNow: true, showFeedback: false)
+        showBanner("已清除 \(result.totalRemoved) 条示例数据，个人任务与笔记保留", style: .success)
+    }
+
     public func loadSampleDemoData() {
         let now = Date()
         let cal = Calendar.current
 
         let sampleCompletions: [CompletionRecord] = [
-            CompletionRecord(taskID: UUID(), title: "优化菜单栏状态同步", category: .coding, energyLevel: .deep, timeBucket: .morning, rawEstimatedMinutes: 30, calibratedEstimatedMinutes: 30, actualMinutes: 35, rescheduleCount: 0, completedAt: now.addingTimeInterval(-86400 * 3)),
-            CompletionRecord(taskID: UUID(), title: "实现 EventKit 日历读写", category: .coding, energyLevel: .deep, timeBucket: .morning, rawEstimatedMinutes: 45, calibratedEstimatedMinutes: 45, actualMinutes: 60, rescheduleCount: 0, completedAt: now.addingTimeInterval(-86400 * 2)),
-            CompletionRecord(taskID: UUID(), title: "撰写本周项目周报", category: .writing, energyLevel: .deep, timeBucket: .afternoon, rawEstimatedMinutes: 30, calibratedEstimatedMinutes: 35, actualMinutes: 50, rescheduleCount: 1, completedAt: now.addingTimeInterval(-86400 * 2 + 14400)),
-            CompletionRecord(taskID: UUID(), title: "同步客户端发布节奏", category: .communication, energyLevel: .medium, timeBucket: .afternoon, rawEstimatedMinutes: 20, calibratedEstimatedMinutes: 20, actualMinutes: 25, rescheduleCount: 1, completedAt: now.addingTimeInterval(-86400 * 1)),
-            CompletionRecord(taskID: UUID(), title: "重构自适应算法测试", category: .coding, energyLevel: .deep, timeBucket: .evening, rawEstimatedMinutes: 40, calibratedEstimatedMinutes: 45, actualMinutes: 45, rescheduleCount: 0, completedAt: now.addingTimeInterval(-3600 * 16)),
-            CompletionRecord(taskID: UUID(), title: "整理报销发票与快递", category: .admin, energyLevel: .light, timeBucket: .afternoon, rawEstimatedMinutes: 15, calibratedEstimatedMinutes: 15, actualMinutes: 20, rescheduleCount: 0, completedAt: now.addingTimeInterval(-3600 * 6))
+            CompletionRecord(taskID: UUID(), title: "优化菜单栏状态同步", category: .coding, energyLevel: .deep, timeBucket: .morning, rawEstimatedMinutes: 30, calibratedEstimatedMinutes: 30, actualMinutes: 35, rescheduleCount: 0, completedAt: now.addingTimeInterval(-86400 * 3), isSampleData: true),
+            CompletionRecord(taskID: UUID(), title: "实现 EventKit 日历读写", category: .coding, energyLevel: .deep, timeBucket: .morning, rawEstimatedMinutes: 45, calibratedEstimatedMinutes: 45, actualMinutes: 60, rescheduleCount: 0, completedAt: now.addingTimeInterval(-86400 * 2), isSampleData: true),
+            CompletionRecord(taskID: UUID(), title: "撰写本周项目周报", category: .writing, energyLevel: .deep, timeBucket: .afternoon, rawEstimatedMinutes: 30, calibratedEstimatedMinutes: 35, actualMinutes: 50, rescheduleCount: 1, completedAt: now.addingTimeInterval(-86400 * 2 + 14400), isSampleData: true),
+            CompletionRecord(taskID: UUID(), title: "同步客户端发布节奏", category: .communication, energyLevel: .medium, timeBucket: .afternoon, rawEstimatedMinutes: 20, calibratedEstimatedMinutes: 20, actualMinutes: 25, rescheduleCount: 1, completedAt: now.addingTimeInterval(-86400 * 1), isSampleData: true),
+            CompletionRecord(taskID: UUID(), title: "重构自适应算法测试", category: .coding, energyLevel: .deep, timeBucket: .evening, rawEstimatedMinutes: 40, calibratedEstimatedMinutes: 45, actualMinutes: 45, rescheduleCount: 0, completedAt: now.addingTimeInterval(-3600 * 16), isSampleData: true),
+            CompletionRecord(taskID: UUID(), title: "整理报销发票与快递", category: .admin, energyLevel: .light, timeBucket: .afternoon, rawEstimatedMinutes: 15, calibratedEstimatedMinutes: 15, actualMinutes: 20, rescheduleCount: 0, completedAt: now.addingTimeInterval(-3600 * 6), isSampleData: true)
         ]
 
-        completions = sampleCompletions
+        completions.removeAll { SampleDataCatalog.isSampleCompletion($0) }
+        completions.append(contentsOf: sampleCompletions)
         calibration = AdaptiveEstimator.analyze(records: completions)
 
         let demoTasks: [FlowTask] = [
@@ -809,7 +926,8 @@ public final class AppState {
                     MicroStep(title: "测试 ⌥Space 悬浮速记窗粘贴图片", estimatedMinutes: 15),
                     MicroStep(title: "验证重排剩余任务写入系统日历", estimatedMinutes: 20)
                 ],
-                deadline: cal.date(bySettingHour: 21, minute: 0, second: 0, of: now)
+                deadline: cal.date(bySettingHour: 21, minute: 0, second: 0, of: now),
+                isSampleData: true
             ),
             FlowTask(
                 title: "输出 v1.0 上线说明文档",
@@ -821,7 +939,8 @@ public final class AppState {
                 microSteps: [
                     MicroStep(title: "写好 3 句核心定位", estimatedMinutes: 10),
                     MicroStep(title: "补充构建与权限说明", estimatedMinutes: 20)
-                ]
+                ],
+                isSampleData: true
             ),
             FlowTask(
                 title: "回复微信工作群消息 & 清理收件箱",
@@ -832,18 +951,22 @@ public final class AppState {
                 microSteps: [
                     MicroStep(title: "处理带 @ 我的未读消息", estimatedMinutes: 10),
                     MicroStep(title: "归档已处理邮件", estimatedMinutes: 10)
-                ]
+                ],
+                isSampleData: true
             )
         ]
 
+        tasks.removeAll { SampleDataCatalog.legacySampleTaskTitles.contains($0.title) && $0.isSampleData }
         tasks.append(contentsOf: demoTasks)
 
         let demoNote = MemoNote(
             title: "任务拆解灵感：先用子步骤启动",
             content: "把大任务拆成 5 分钟能开始的动作后，心理阻力明显降低。下午容易犯困，适合排杂务和沟通。",
             category: .idea,
-            tags: ["效率", "FluxPace"]
+            tags: ["效率", "FluxPace"],
+            isSampleData: true
         )
+        notes.removeAll { SampleDataCatalog.isSampleNote($0) }
         notes.insert(demoNote, at: 0)
 
         persistence.saveCompletions(completions)
@@ -1183,16 +1306,16 @@ public final class AppState {
     public func loadSampleTimetableData() {
         var samples: [CourseSlot] = []
         for day in 1...5 {
-            samples.append(CourseSlot(name: "IB Math AA HL", weekday: day, startHour: 8, startMinute: 0, endHour: 8, endMinute: 45, location: "A302", isStudyPeriod: false))
-            samples.append(CourseSlot(name: "IB Physics HL", weekday: day, startHour: 9, startMinute: 0, endHour: 9, endMinute: 45, location: "Lab 2", isStudyPeriod: false))
+            samples.append(CourseSlot(name: "IB Math AA HL", weekday: day, startHour: 8, startMinute: 0, endHour: 8, endMinute: 45, location: "A302", isStudyPeriod: false, isSampleData: true))
+            samples.append(CourseSlot(name: "IB Physics HL", weekday: day, startHour: 9, startMinute: 0, endHour: 9, endMinute: 45, location: "Lab 2", isStudyPeriod: false, isSampleData: true))
             if day == 2 || day == 4 {
-                samples.append(CourseSlot(name: "自习课 Study Hall", weekday: day, startHour: 10, startMinute: 15, endHour: 11, endMinute: 0, location: "图书馆", isStudyPeriod: true))
+                samples.append(CourseSlot(name: "自习课 Study Hall", weekday: day, startHour: 10, startMinute: 15, endHour: 11, endMinute: 0, location: "图书馆", isStudyPeriod: true, isSampleData: true))
             } else {
-                samples.append(CourseSlot(name: "IB English A", weekday: day, startHour: 10, startMinute: 15, endHour: 11, endMinute: 0, location: "B204", isStudyPeriod: false))
+                samples.append(CourseSlot(name: "IB English A", weekday: day, startHour: 10, startMinute: 15, endHour: 11, endMinute: 0, location: "B204", isStudyPeriod: false, isSampleData: true))
             }
-            samples.append(CourseSlot(name: "IB Chemistry / Economics", weekday: day, startHour: 14, startMinute: 0, endHour: 15, endMinute: 30, location: "A405", isStudyPeriod: false))
-            samples.append(CourseSlot(name: "体育 / 社团活动", weekday: day, startHour: 16, startMinute: 0, endHour: 17, endMinute: 0, location: "体育馆", isStudyPeriod: false))
-            samples.append(CourseSlot(name: "晚自习", weekday: day, startHour: 19, startMinute: 0, endHour: 21, endMinute: 30, location: "教室", isStudyPeriod: true))
+            samples.append(CourseSlot(name: "IB Chemistry / Economics", weekday: day, startHour: 14, startMinute: 0, endHour: 15, endMinute: 30, location: "A405", isStudyPeriod: false, isSampleData: true))
+            samples.append(CourseSlot(name: "体育 / 社团活动", weekday: day, startHour: 16, startMinute: 0, endHour: 17, endMinute: 0, location: "体育馆", isStudyPeriod: false, isSampleData: true))
+            samples.append(CourseSlot(name: "晚自习", weekday: day, startHour: 19, startMinute: 0, endHour: 21, endMinute: 30, location: "教室", isStudyPeriod: true, isSampleData: true))
         }
         replaceTimetable(samples)
     }
@@ -1522,6 +1645,22 @@ public final class AppState {
     }
 
     private func tickTimer() {
+        if pomodoroState.isOnBreak {
+            let now = Date()
+            let delta = max(1, Int((lastTickDate.map { now.timeIntervalSince($0) } ?? 1.0).rounded()))
+            lastTickDate = now
+            let event = pomodoroState.advanceBreak(by: delta)
+            if event == .breakFinished {
+                stopTimerLoop()
+                showBanner("休息结束，可以继续专注", style: .info)
+                notifications.sendImmediateNotification(
+                    title: "休息结束",
+                    body: "现在可以回到任务继续专注",
+                    enabled: preferences.notificationsEnabled
+                )
+            }
+            return
+        }
         guard isTimerRunning else { return }
         flushElapsedTime()
     }
@@ -1538,6 +1677,19 @@ public final class AppState {
             sessionElapsedSeconds += delta
             if tasks[idx].actualFocusedSeconds % 15 == 0 {
                 persistence.saveTasks(tasks)
+            }
+            let event = pomodoroState.advanceFocus(
+                by: delta,
+                enabled: preferences.pomodoroBreakEnabled,
+                focusMinutes: preferences.pomodoroFocusMinutes,
+                breakMinutes: preferences.pomodoroBreakMinutes
+            )
+            if case .restRecommended(let focusedMinutes, let suggestedBreakMinutes) = event {
+                notifications.sendImmediateNotification(
+                    title: "该休息了",
+                    body: "你已连续专注 \(focusedMinutes) 分钟，建议休息 \(suggestedBreakMinutes) 分钟",
+                    enabled: preferences.notificationsEnabled
+                )
             }
         }
     }

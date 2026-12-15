@@ -86,8 +86,7 @@ public struct AIService: Sendable {
                     apiKey: trimmedKey
                 )
             case .openAICompatible, .ollama:
-                let isKnownTextOnlyHost = preferences.aiBaseURL.lowercased().contains("api.deepseek.com")
-                if isKnownTextOnlyHost {
+                if Self.isKnownTextOnlyEndpoint(baseURL: preferences.aiBaseURL) {
                     rawJSON = try await callOpenAICompatible(
                         prompt: prompt,
                         imageData: nil,
@@ -249,6 +248,11 @@ public struct AIService: Sendable {
             ? OCRService.recognizeText(from: pageScreenshotPNG!)
             : ""
         let combinedFallback = [trimmedText, ocrText].filter { !$0.isEmpty }.joined(separator: "\n")
+        let promptPageText: String = {
+            if ocrText.isEmpty { return trimmedText }
+            if trimmedText.isEmpty { return ocrText }
+            return "\(trimmedText)\n\n【截图本地 OCR 补充文本】\n\(ocrText)"
+        }()
         let trimmedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         if preferences.aiProvider == .offlineOnly {
@@ -269,7 +273,7 @@ public struct AIService: Sendable {
             )
         }
 
-        let prompt = buildTimetableExtractionPrompt(pageText: trimmedText, pageURL: pageURL)
+        let prompt = buildTimetableExtractionPrompt(pageText: promptPageText, pageURL: pageURL)
 
         do {
             let rawJSON: String
@@ -283,25 +287,35 @@ public struct AIService: Sendable {
                     apiKey: trimmedKey
                 )
             case .openAICompatible, .ollama:
-                do {
+                if Self.isKnownTextOnlyEndpoint(baseURL: preferences.aiBaseURL) {
                     rawJSON = try await callOpenAICompatible(
                         prompt: prompt,
-                        imageData: pageScreenshotPNG,
+                        imageData: nil,
                         baseURL: preferences.aiBaseURL,
                         model: preferences.aiModel,
                         apiKey: trimmedKey
                     )
-                } catch {
-                    if pageScreenshotPNG != nil {
+                } else {
+                    do {
                         rawJSON = try await callOpenAICompatible(
                             prompt: prompt,
-                            imageData: nil,
+                            imageData: pageScreenshotPNG,
                             baseURL: preferences.aiBaseURL,
                             model: preferences.aiModel,
                             apiKey: trimmedKey
                         )
-                    } else {
-                        throw error
+                    } catch {
+                        if pageScreenshotPNG != nil {
+                            rawJSON = try await callOpenAICompatible(
+                                prompt: prompt,
+                                imageData: nil,
+                                baseURL: preferences.aiBaseURL,
+                                model: preferences.aiModel,
+                                apiKey: trimmedKey
+                            )
+                        } else {
+                            throw error
+                        }
                     }
                 }
             case .offlineOnly:
@@ -434,6 +448,11 @@ public struct AIService: Sendable {
         let combinedFallbackText = [trimmedText, ocrText]
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
+        let promptPageText: String = {
+            if ocrText.isEmpty { return trimmedText }
+            if trimmedText.isEmpty { return ocrText }
+            return "\(trimmedText)\n\n【截图本地 OCR 补充文本】\n\(ocrText)"
+        }()
 
         let trimmedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
@@ -455,7 +474,7 @@ public struct AIService: Sendable {
             )
         }
 
-        let prompt = buildManageBacExtractionPrompt(pageText: trimmedText, pageURL: pageURL, now: now)
+        let prompt = buildManageBacExtractionPrompt(pageText: promptPageText, pageURL: pageURL, now: now)
 
         do {
             let rawJSON: String
@@ -469,26 +488,36 @@ public struct AIService: Sendable {
                     apiKey: trimmedKey
                 )
             case .openAICompatible, .ollama:
-                do {
+                if Self.isKnownTextOnlyEndpoint(baseURL: preferences.aiBaseURL) {
                     rawJSON = try await callOpenAICompatible(
                         prompt: prompt,
-                        imageData: pageScreenshotPNG,
+                        imageData: nil,
                         baseURL: preferences.aiBaseURL,
                         model: preferences.aiModel,
                         apiKey: trimmedKey
                     )
-                } catch {
-                    // Retry without screenshot if selected OpenAI-compatible/Ollama model is text-only.
-                    if pageScreenshotPNG != nil {
+                } else {
+                    do {
                         rawJSON = try await callOpenAICompatible(
                             prompt: prompt,
-                            imageData: nil,
+                            imageData: pageScreenshotPNG,
                             baseURL: preferences.aiBaseURL,
                             model: preferences.aiModel,
                             apiKey: trimmedKey
                         )
-                    } else {
-                        throw error
+                    } catch {
+                        // Retry without screenshot if selected OpenAI-compatible/Ollama model is text-only.
+                        if pageScreenshotPNG != nil {
+                            rawJSON = try await callOpenAICompatible(
+                                prompt: prompt,
+                                imageData: nil,
+                                baseURL: preferences.aiBaseURL,
+                                model: preferences.aiModel,
+                                apiKey: trimmedKey
+                            )
+                        } else {
+                            throw error
+                        }
                     }
                 }
             case .offlineOnly:
@@ -758,6 +787,10 @@ public struct AIService: Sendable {
             reasoning: dto.reasoning ?? "AI 已自动解析",
             usedAI: true
         )
+    }
+
+    public static func isKnownTextOnlyEndpoint(baseURL: String) -> Bool {
+        baseURL.lowercased().contains("api.deepseek.com")
     }
 
     public static func extractJSONObject(from raw: String) -> String {

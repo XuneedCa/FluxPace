@@ -116,6 +116,16 @@ private struct TaskRowCard: View {
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                         }
+
+                        if !resolvedPrerequisites.isEmpty {
+                            let pendingCount = unfinishedPrerequisiteCount
+                            Text(pendingCount > 0 ? "等 \(pendingCount) 项前置" : "前置已完成")
+                                .font(.caption2)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background((pendingCount > 0 ? Color.purple : Color.green).opacity(0.14), in: Capsule())
+                                .foregroundStyle(pendingCount > 0 ? Color.purple : Color.green)
+                        }
                     }
 
                     HStack(spacing: 10) {
@@ -199,11 +209,81 @@ private struct TaskRowCard: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    if task.status != .completed && task.status != .archived {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                Text("前置依赖：")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+
+                                ForEach(resolvedPrerequisites) { prereq in
+                                    let isDone = prereq.status == .completed || prereq.status == .archived
+                                    HStack(spacing: 4) {
+                                        Image(systemName: isDone ? "checkmark.circle.fill" : "clock")
+                                            .font(.caption2)
+                                            .foregroundStyle(isDone ? .green : .purple)
+                                        Text(prereq.title)
+                                            .font(.caption2)
+                                            .lineLimit(1)
+                                        Button {
+                                            appState.toggleTaskDependency(taskID: task.id, prerequisiteID: prereq.id)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 8, weight: .bold))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background((isDone ? Color.green : Color.purple).opacity(0.12), in: Capsule())
+                                }
+
+                                Menu {
+                                    if availablePrerequisiteCandidates.isEmpty {
+                                        Text("没有可设为前置的任务")
+                                    } else {
+                                        ForEach(availablePrerequisiteCandidates) { candidate in
+                                            Button {
+                                                appState.toggleTaskDependency(taskID: task.id, prerequisiteID: candidate.id)
+                                            } label: {
+                                                let selected = task.dependsOnTaskIDs.contains(candidate.id)
+                                                Label(candidate.title, systemImage: selected ? "checkmark" : "circle")
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    Label("添加前置任务", systemImage: "link.badge.plus")
+                                        .font(.caption2)
+                                }
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
+                            }
+                        }
+                    }
                 }
                 .padding(.leading, 32)
                 .padding(.top, 4)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private var resolvedPrerequisites: [FlowTask] {
+        let map = Dictionary(uniqueKeysWithValues: appState.tasks.map { ($0.id, $0) })
+        return task.dependsOnTaskIDs.compactMap { map[$0] }
+    }
+
+    private var unfinishedPrerequisiteCount: Int {
+        resolvedPrerequisites.filter { $0.status != .completed && $0.status != .archived }.count
+    }
+
+    private var availablePrerequisiteCandidates: [FlowTask] {
+        appState.tasks.filter { candidate in
+            candidate.id != task.id
+                && candidate.status != .archived
+                && (task.dependsOnTaskIDs.contains(candidate.id)
+                    || !SchedulingEngine.wouldCreateDependencyCycle(taskID: task.id, proposedPrerequisiteID: candidate.id, in: appState.tasks))
+        }
     }
 }

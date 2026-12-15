@@ -114,12 +114,12 @@ build_edition() {
     app_name="FluxPace-Campus"
     bundle_display_name="FluxPace 校内版"
     bundle_id="com.fluxpace.campus"
-    short_version="1.5.0-campus"
+    short_version="1.6.0-campus"
   else
     app_name="FluxPace"
     bundle_display_name="FluxPace"
     bundle_id="com.fluxpace.app"
-    short_version="1.5.0-public"
+    short_version="1.6.0-public"
   fi
 
   echo "==> Building $app_name ($CONFIG, edition=$target_edition, arch=$ARCH)..."
@@ -175,7 +175,7 @@ build_edition() {
   <key>CFBundleShortVersionString</key>
   <string>$short_version</string>
   <key>CFBundleVersion</key>
-  <string>8</string>
+  <string>9</string>
   <key>DTSDKName</key>
   <string>macosx26.5</string>
   <key>LSMinimumSystemVersion</key>
@@ -207,6 +207,18 @@ EOF
   local final_app_dir="$OUTPUT_DIR/$app_name.app"
   rm -rf "$final_app_dir"
   ditto --norsrc "$app_dir" "$final_app_dir"
+
+  local lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  if [[ -x "$lsregister" ]]; then
+    "$lsregister" -u "$app_dir" >/dev/null 2>&1 || true
+    if [[ "$OUTPUT_DIR" == "$ROOT_DIR/build" ]]; then
+      "$lsregister" -u "$final_app_dir" >/dev/null 2>&1 || true
+    fi
+  fi
+  if [[ "$OUTPUT_DIR" == "$ROOT_DIR/build" ]]; then
+    touch "$OUTPUT_DIR/.metadata_never_index"
+  fi
+
   rm -rf "$stage_dir"
   echo "==> Ready: $final_app_dir"
 }

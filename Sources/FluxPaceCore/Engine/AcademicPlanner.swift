@@ -98,7 +98,8 @@ public enum AcademicPlanner {
                 sessionIndex: idx + 1,
                 totalSessions: sessionCount,
                 targetDay: targetDay,
-                mustSpreadAcrossDistinctDays: true
+                mustSpreadAcrossDistinctDays: true,
+                isSampleData: item.source == .sample
             )
         }
     }
@@ -160,7 +161,8 @@ public enum AcademicPlanner {
                 sessionIndex: idx + 1,
                 totalSessions: sessionCount,
                 targetDay: targetDay,
-                mustSpreadAcrossDistinctDays: true
+                mustSpreadAcrossDistinctDays: true,
+                isSampleData: item.source == .sample
             )
         }
     }
@@ -193,7 +195,8 @@ public enum AcademicPlanner {
             externalSourceID: item.externalUID,
             subject: item.subject,
             academicWorkType: .homework,
-            mustSpreadAcrossDistinctDays: false
+            mustSpreadAcrossDistinctDays: false,
+            isSampleData: item.source == .sample
         )
     }
 

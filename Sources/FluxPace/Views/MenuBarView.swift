@@ -11,6 +11,9 @@ struct MenuBarView: View {
         VStack(spacing: 12) {
             headerBar
             focusCockpitCard
+            if appState.pomodoroState.isOnBreak || appState.pomodoroState.pendingBreakPrompt {
+                pomodoroBanner
+            }
             if let prompt = appState.pendingEarlyFinishPrompt {
                 earlyFinishBanner(prompt)
             }
@@ -283,6 +286,63 @@ struct MenuBarView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .fluxGlassSurface(cornerRadius: 12)
+    }
+
+    @ViewBuilder
+    private var pomodoroBanner: some View {
+        if appState.pomodoroState.isOnBreak {
+            HStack(spacing: 8) {
+                Image(systemName: "cup.and.saucer.fill")
+                    .foregroundStyle(.teal)
+                    .font(.caption)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("休息倒计时 · \(FlowFormatters.countdownString(remainingSeconds: appState.pomodoroState.breakRemainingSeconds))")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                    Text("离开屏幕活动一下，到点后提醒你继续")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button("继续专注") {
+                    appState.endPomodoroBreak(resumePreviousTask: true)
+                }
+                .fluxGlassButton(prominent: true)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .fluxGlassSurface(cornerRadius: 12)
+        } else if appState.pomodoroState.pendingBreakPrompt {
+            HStack(spacing: 8) {
+                Image(systemName: "cup.and.saucer")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("你已连续专注 \(appState.preferences.pomodoroFocusMinutes) 分钟")
+                        .font(.caption.weight(.semibold))
+                    Text("建议休息 \(appState.preferences.pomodoroBreakMinutes) 分钟，恢复专注力")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button("开始休息") {
+                    appState.startPomodoroBreak()
+                }
+                .fluxGlassButton(prominent: true)
+                .controlSize(.mini)
+
+                Button("继续当前任务") {
+                    appState.skipPomodoroBreak()
+                }
+                .fluxGlassButton(prominent: false)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .fluxGlassSurface(cornerRadius: 12)
+        }
     }
 
     // MARK: - Today's Timeline

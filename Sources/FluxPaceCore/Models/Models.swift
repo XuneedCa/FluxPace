@@ -235,6 +235,8 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
     public var mustSpreadAcrossDistinctDays: Bool
     public var updatedAt: Date
     public var reminderID: String?
+    public var dependsOnTaskIDs: [UUID]
+    public var isSampleData: Bool
 
     public init(
         id: UUID = UUID(),
@@ -266,7 +268,9 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
         targetDay: Date? = nil,
         mustSpreadAcrossDistinctDays: Bool = false,
         updatedAt: Date? = nil,
-        reminderID: String? = nil
+        reminderID: String? = nil,
+        dependsOnTaskIDs: [UUID] = [],
+        isSampleData: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -299,11 +303,17 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
         self.mustSpreadAcrossDistinctDays = mustSpreadAcrossDistinctDays
         self.updatedAt = updatedAt ?? createdAt
         self.reminderID = reminderID
+        var seenDeps: Set<UUID> = []
+        self.dependsOnTaskIDs = dependsOnTaskIDs.filter { depID in
+            depID != id && seenDeps.insert(depID).inserted
+        }
+        self.isSampleData = isSampleData
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        let decodedID = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        id = decodedID
         title = try c.decode(String.self, forKey: .title)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         category = try c.decodeIfPresent(TaskCategory.self, forKey: .category) ?? .coding
@@ -334,6 +344,10 @@ public struct FlowTask: Identifiable, Codable, Hashable, Sendable {
         mustSpreadAcrossDistinctDays = try c.decodeIfPresent(Bool.self, forKey: .mustSpreadAcrossDistinctDays) ?? false
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
+        let rawDeps = try c.decodeIfPresent([UUID].self, forKey: .dependsOnTaskIDs) ?? []
+        var seenDeps: Set<UUID> = []
+        dependsOnTaskIDs = rawDeps.filter { $0 != decodedID && seenDeps.insert($0).inserted }
+        isSampleData = try c.decodeIfPresent(Bool.self, forKey: .isSampleData) ?? false
     }
 
     public var activePlannedMinutes: Int {
@@ -391,6 +405,7 @@ public struct MemoNote: Identifiable, Codable, Hashable, Sendable {
     public var markdownFilePath: String?
     public var sourceImagePath: String?
     public var updatedAt: Date
+    public var isSampleData: Bool
 
     public init(
         id: UUID = UUID(),
@@ -402,7 +417,8 @@ public struct MemoNote: Identifiable, Codable, Hashable, Sendable {
         createdAt: Date = Date(),
         markdownFilePath: String? = nil,
         sourceImagePath: String? = nil,
-        updatedAt: Date? = nil
+        updatedAt: Date? = nil,
+        isSampleData: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -414,6 +430,7 @@ public struct MemoNote: Identifiable, Codable, Hashable, Sendable {
         self.markdownFilePath = markdownFilePath
         self.sourceImagePath = sourceImagePath
         self.updatedAt = updatedAt ?? createdAt
+        self.isSampleData = isSampleData
     }
 
     public init(from decoder: Decoder) throws {
@@ -428,6 +445,7 @@ public struct MemoNote: Identifiable, Codable, Hashable, Sendable {
         markdownFilePath = try c.decodeIfPresent(String.self, forKey: .markdownFilePath)
         sourceImagePath = try c.decodeIfPresent(String.self, forKey: .sourceImagePath)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        isSampleData = try c.decodeIfPresent(Bool.self, forKey: .isSampleData) ?? false
     }
 }
 
@@ -445,6 +463,7 @@ public struct CompletionRecord: Identifiable, Codable, Hashable, Sendable {
     public var actualMinutes: Int
     public var rescheduleCount: Int
     public var completedAt: Date
+    public var isSampleData: Bool
 
     public init(
         id: UUID = UUID(),
@@ -457,7 +476,8 @@ public struct CompletionRecord: Identifiable, Codable, Hashable, Sendable {
         calibratedEstimatedMinutes: Int,
         actualMinutes: Int,
         rescheduleCount: Int = 0,
-        completedAt: Date = Date()
+        completedAt: Date = Date(),
+        isSampleData: Bool = false
     ) {
         self.id = id
         self.taskID = taskID
@@ -470,6 +490,23 @@ public struct CompletionRecord: Identifiable, Codable, Hashable, Sendable {
         self.actualMinutes = max(1, actualMinutes)
         self.rescheduleCount = max(0, rescheduleCount)
         self.completedAt = completedAt
+        self.isSampleData = isSampleData
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        taskID = try c.decode(UUID.self, forKey: .taskID)
+        title = try c.decode(String.self, forKey: .title)
+        category = try c.decodeIfPresent(TaskCategory.self, forKey: .category) ?? .coding
+        energyLevel = try c.decodeIfPresent(EnergyLevel.self, forKey: .energyLevel) ?? .medium
+        timeBucket = try c.decodeIfPresent(TimeBucket.self, forKey: .timeBucket) ?? .afternoon
+        rawEstimatedMinutes = max(5, try c.decodeIfPresent(Int.self, forKey: .rawEstimatedMinutes) ?? 30)
+        calibratedEstimatedMinutes = max(5, try c.decodeIfPresent(Int.self, forKey: .calibratedEstimatedMinutes) ?? rawEstimatedMinutes)
+        actualMinutes = max(1, try c.decodeIfPresent(Int.self, forKey: .actualMinutes) ?? calibratedEstimatedMinutes)
+        rescheduleCount = max(0, try c.decodeIfPresent(Int.self, forKey: .rescheduleCount) ?? 0)
+        completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt) ?? Date()
+        isSampleData = try c.decodeIfPresent(Bool.self, forKey: .isSampleData) ?? false
     }
 
     public var overrunRatio: Double {
@@ -741,6 +778,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
     public var dismissedGettingStartedCard: Bool
     public var skippedUpdateVersion: String?
     public var lastUpdateCheckAt: Date?
+    public var pomodoroBreakEnabled: Bool
+    public var pomodoroFocusMinutes: Int
+    public var pomodoroBreakMinutes: Int
 
     public init(
         workStartHour: Int = 9,
@@ -791,7 +831,10 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         hasCompletedOnboarding: Bool = false,
         dismissedGettingStartedCard: Bool = false,
         skippedUpdateVersion: String? = nil,
-        lastUpdateCheckAt: Date? = nil
+        lastUpdateCheckAt: Date? = nil,
+        pomodoroBreakEnabled: Bool = false,
+        pomodoroFocusMinutes: Int = 25,
+        pomodoroBreakMinutes: Int = 5
     ) {
         self.workStartHour = workStartHour
         self.workStartMinute = workStartMinute
@@ -842,6 +885,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         self.dismissedGettingStartedCard = dismissedGettingStartedCard
         self.skippedUpdateVersion = skippedUpdateVersion
         self.lastUpdateCheckAt = lastUpdateCheckAt
+        self.pomodoroBreakEnabled = pomodoroBreakEnabled
+        self.pomodoroFocusMinutes = max(15, min(90, pomodoroFocusMinutes))
+        self.pomodoroBreakMinutes = max(3, min(30, pomodoroBreakMinutes))
     }
 
     public init(from decoder: Decoder) throws {
@@ -901,6 +947,9 @@ public struct AppPreferences: Codable, Hashable, Sendable {
         dismissedGettingStartedCard = try c.decodeIfPresent(Bool.self, forKey: .dismissedGettingStartedCard) ?? false
         skippedUpdateVersion = try c.decodeIfPresent(String.self, forKey: .skippedUpdateVersion)
         lastUpdateCheckAt = try c.decodeIfPresent(Date.self, forKey: .lastUpdateCheckAt)
+        pomodoroBreakEnabled = try c.decodeIfPresent(Bool.self, forKey: .pomodoroBreakEnabled) ?? false
+        pomodoroFocusMinutes = max(15, min(90, try c.decodeIfPresent(Int.self, forKey: .pomodoroFocusMinutes) ?? 25))
+        pomodoroBreakMinutes = max(3, min(30, try c.decodeIfPresent(Int.self, forKey: .pomodoroBreakMinutes) ?? 5))
     }
 
     private enum LegacyCodingKeys: String, CodingKey {
@@ -1112,6 +1161,7 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
     public var isStudyPeriod: Bool
     public var weekParity: WeekParity
     public var updatedAt: Date
+    public var isSampleData: Bool
 
     public init(
         id: UUID = UUID(),
@@ -1125,7 +1175,8 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
         teacher: String = "",
         isStudyPeriod: Bool? = nil,
         weekParity: WeekParity = .all,
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        isSampleData: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -1139,6 +1190,7 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
         self.isStudyPeriod = isStudyPeriod ?? Self.isLikelyStudyPeriod(name: name)
         self.weekParity = weekParity
         self.updatedAt = updatedAt
+        self.isSampleData = isSampleData
     }
 
     public init(from decoder: Decoder) throws {
@@ -1156,6 +1208,7 @@ public struct CourseSlot: Identifiable, Codable, Hashable, Sendable {
         isStudyPeriod = try c.decodeIfPresent(Bool.self, forKey: .isStudyPeriod) ?? Self.isLikelyStudyPeriod(name: decodedName)
         weekParity = try c.decodeIfPresent(WeekParity.self, forKey: .weekParity) ?? .all
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date.distantPast
+        isSampleData = try c.decodeIfPresent(Bool.self, forKey: .isSampleData) ?? false
     }
 
     public var startMinutesFromMidnight: Int {
