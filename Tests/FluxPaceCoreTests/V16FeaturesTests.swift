@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 import Testing
 @testable import FluxPaceCore
@@ -472,6 +473,28 @@ struct V16FeaturesTests {
         #expect(prefs.pomodoroBreakEnabled == false)
         #expect(prefs.pomodoroFocusMinutes == 25)
         #expect(prefs.pomodoroBreakMinutes == 5)
+    }
+
+    @MainActor
+    @Test("EventKitRemindersService background callback pattern resumes @MainActor safely in Swift 6")
+    func remindersBackgroundCallbackResumesSafelyOnMainActor() async {
+        let store = EKEventStore()
+        let reminder = EKReminder(eventStore: store)
+        reminder.title = "后台队列回调测试"
+        reminder.notes = "备注正文"
+        reminder.isCompleted = true
+        nonisolated(unsafe) let box = [reminder]
+
+        let snapshots = await EventKitRemindersService.bridgeBackgroundFetch { completion in
+            DispatchQueue.global(qos: .userInitiated).async {
+                completion(box)
+            }
+        }
+
+        #expect(snapshots.count == 1)
+        #expect(snapshots.first?.title == "后台队列回调测试")
+        #expect(snapshots.first?.notes == "备注正文")
+        #expect(snapshots.first?.isCompleted == true)
     }
 }
 

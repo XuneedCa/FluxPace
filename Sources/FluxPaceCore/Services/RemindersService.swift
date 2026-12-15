@@ -391,25 +391,56 @@ public final class EventKitRemindersService: RemindersServiceProtocol {
     private func fetchReminders(in calendars: [EKCalendar]) async -> [ReminderItemSnapshot] {
         guard !calendars.isEmpty else { return [] }
         let predicate = store.predicateForReminders(in: calendars)
+        nonisolated(unsafe) let eventStore = store
+        nonisolated(unsafe) let sendablePredicate = predicate
         return await withCheckedContinuation { continuation in
-            store.fetchReminders(matching: predicate) { reminders in
-                let cal = Calendar.current
-                let items: [ReminderItemSnapshot] = (reminders ?? []).map { rem in
-                    let due = rem.dueDateComponents.flatMap { cal.date(from: $0) }
-                    return ReminderItemSnapshot(
-                        identifier: rem.calendarItemIdentifier,
-                        calendarIdentifier: rem.calendar?.calendarIdentifier ?? "",
-                        calendarTitle: rem.calendar?.title ?? "提醒事项",
-                        isCalendarWritable: rem.calendar?.allowsContentModifications ?? false,
-                        title: rem.title ?? "",
-                        notes: rem.notes ?? "",
-                        isCompleted: rem.isCompleted,
-                        dueDate: due,
-                        priority: rem.priority
-                    )
-                }
-                continuation.resume(returning: items)
+            Self.startFetchReminders(
+                store: eventStore,
+                predicate: sendablePredicate,
+                continuation: continuation
+            )
+        }
+    }
+
+    /// Runs `EKEventStore.fetchReminders` from a `nonisolated` context so EventKit's completion
+    /// handler (which fires on `com.apple.eventkit.reminders.search`) does not inherit `@MainActor`
+    /// isolation and trigger a Swift 6 `_swift_task_checkIsolatedSwift` trap.
+    private nonisolated static func startFetchReminders(
+        store: EKEventStore,
+        predicate: NSPredicate,
+        continuation: CheckedContinuation<[ReminderItemSnapshot], Never>
+    ) {
+        store.fetchReminders(matching: predicate) { reminders in
+            let items = Self.snapshotReminders(reminders)
+            continuation.resume(returning: items)
+        }
+    }
+
+    internal nonisolated static func bridgeBackgroundFetch(
+        _ starter: @Sendable (@escaping @Sendable ([EKReminder]?) -> Void) -> Void
+    ) async -> [ReminderItemSnapshot] {
+        await withCheckedContinuation { continuation in
+            starter { reminders in
+                continuation.resume(returning: snapshotReminders(reminders))
             }
+        }
+    }
+
+    private nonisolated static func snapshotReminders(_ reminders: [EKReminder]?) -> [ReminderItemSnapshot] {
+        let cal = Calendar.current
+        return (reminders ?? []).map { rem in
+            let due = rem.dueDateComponents.flatMap { cal.date(from: $0) }
+            return ReminderItemSnapshot(
+                identifier: rem.calendarItemIdentifier,
+                calendarIdentifier: rem.calendar?.calendarIdentifier ?? "",
+                calendarTitle: rem.calendar?.title ?? "提醒事项",
+                isCalendarWritable: rem.calendar?.allowsContentModifications ?? false,
+                title: rem.title ?? "",
+                notes: rem.notes ?? "",
+                isCompleted: rem.isCompleted,
+                dueDate: due,
+                priority: rem.priority
+            )
         }
     }
 

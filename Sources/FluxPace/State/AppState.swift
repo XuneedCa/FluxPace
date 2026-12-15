@@ -221,7 +221,7 @@ public final class AppState {
     }
 
     public var currentAppVersionString: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.6.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.6.1"
     }
 
     public var hasConfiguredAIKey: Bool {

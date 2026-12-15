@@ -2,6 +2,13 @@
 
 All notable changes to **FluxPace** (formerly FlowBlock) are documented in this file.
 
+## [v1.6.1] - 2026-12-15
+
+### Fixed
+- **修复授权并开启提醒事项后启动闪退的问题 (`EventKitRemindersService`)**：
+  - 将 `EventKitRemindersService.fetchReminders(in:)` 内部对 `EKEventStore.fetchReminders(matching:)` 的调用隔离至 `nonisolated static` 辅助方法（`startFetchReminders` / `snapshotReminders`），避免 EventKit 在后台队列 `com.apple.eventkit.reminders.search` 触发回调时因继承 Swift 6 `@MainActor` 隔离断言（`_swift_task_checkIsolatedSwift` / `_dispatch_assert_queue_fail`）导致 `SIGTRAP` 崩溃。
+  - 在 `V16FeaturesTests` 新增后台队列回调安全切回 `@MainActor` 的回归测试，全套 `FluxPaceCoreTests` 扩展至 **9 个 Suite · 47 项测试**。
+
 ## [v1.6.0] - 2026-12-15
 
 ### Added

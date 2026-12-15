@@ -114,12 +114,12 @@ build_edition() {
     app_name="FluxPace-Campus"
     bundle_display_name="FluxPace 校内版"
     bundle_id="com.fluxpace.campus"
-    short_version="1.6.0-campus"
+    short_version="1.6.1-campus"
   else
     app_name="FluxPace"
     bundle_display_name="FluxPace"
     bundle_id="com.fluxpace.app"
-    short_version="1.6.0-public"
+    short_version="1.6.1-public"
   fi
 
   echo "==> Building $app_name ($CONFIG, edition=$target_edition, arch=$ARCH)..."
@@ -175,7 +175,7 @@ build_edition() {
   <key>CFBundleShortVersionString</key>
   <string>$short_version</string>
   <key>CFBundleVersion</key>
-  <string>9</string>
+  <string>10</string>
   <key>DTSDKName</key>
   <string>macosx26.5</string>
   <key>LSMinimumSystemVersion</key>

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VER="${1:-1.6.0}"
+VER="${1:-1.6.1}"
 ARCH="${2:-universal}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -88,7 +88,7 @@ cp -f "$PUBLIC_ZIP" "$CAMPUS_ZIP" "$PUBLIC_DMG" "$CAMPUS_DMG" "$ROOT_DIR/build/"
 echo "==> 5/5 Committing, tagging, archiving public source (.tar.gz & .zip), and pushing to GitHub (XuneedCa/FluxPace)..."
 if [[ -n "$(git status --porcelain)" ]]; then
   git add -A
-  git commit -m "release: v${VER} Calendar checklist, clear sample data, DeepSeek fast-path, task dependencies & Pomodoro rhythm"
+  git commit -m "release: v${VER} fix EventKit Reminders background callback crash on Swift 6"
 fi
 
 SOURCE_ROOT_NAME="FluxPace-v${VER}-public-source"
